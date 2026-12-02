@@ -12,6 +12,8 @@ final class SpendingCategory {
     var sortOrder: Int
     /// Words that mark a merchant as this category when no learned rule says otherwise.
     var keywords: [String]
+    /// What the user means to spend here in a month, if they set it.
+    var monthlyBudget: Decimal?
 
     @Relationship(deleteRule: .nullify, inverse: \Payment.category)
     var payments: [Payment] = []

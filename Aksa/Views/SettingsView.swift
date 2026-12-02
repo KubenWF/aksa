@@ -1,0 +1,101 @@
+import SwiftData
+import SwiftUI
+
+/// The currency, the monthly budget, and the list of categories with their budgets.
+struct SettingsView: View {
+    @AppStorage(Preferences.currencyKey) private var currencyCode = Preferences.defaultCurrency
+    @AppStorage(Preferences.budgetKey) private var budgetText = ""
+    @Query(sort: \SpendingCategory.sortOrder) private var categories: [SpendingCategory]
+    @Environment(\.modelContext) private var modelContext
+    @State private var edited: SpendingCategory?
+    @State private var addingCategory = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Currency", selection: $currencyCode) {
+                        ForEach(Locale.commonISOCurrencyCodes, id: \.self) { code in
+                            Text(Self.currencyName(code)).tag(code)
+                        }
+                    }
+                    .pickerStyle(.navigationLink)
+                    LabeledContent("Monthly budget") {
+                        TextField("None", text: $budgetText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                } footer: {
+                    Text("The budget is for everything you spend in a month. Categories can have their own below.")
+                }
+
+                Section {
+                    ForEach(categories) { category in
+                        Button {
+                            edited = category
+                        } label: {
+                            CategorySettingsRow(category: category)
+                        }
+                        .tint(.primary)
+                    }
+                    .onMove(perform: move)
+                    .onDelete(perform: delete)
+                    Button("Add category", systemImage: "plus") { addingCategory = true }
+                } header: {
+                    Text("Categories")
+                } footer: {
+                    Text("Deleting a category leaves its payments uncategorized.")
+                }
+            }
+            .navigationTitle("Settings")
+            .scrollDismissesKeyboard(.immediately)
+            .toolbar { EditButton() }
+            .sheet(item: $edited) { category in
+                CategoryEditor(category: category, nextSortOrder: nextSortOrder)
+            }
+            .sheet(isPresented: $addingCategory) {
+                CategoryEditor(category: nil, nextSortOrder: nextSortOrder)
+            }
+        }
+    }
+
+    private var nextSortOrder: Int {
+        (categories.map(\.sortOrder).max() ?? -1) + 1
+    }
+
+    private static func currencyName(_ code: String) -> String {
+        guard let name = Locale.current.localizedString(forCurrencyCode: code) else { return code }
+        return "\(code) · \(name)"
+    }
+
+    private func move(from source: IndexSet, to destination: Int) {
+        var ordered = categories
+        ordered.move(fromOffsets: source, toOffset: destination)
+        for (index, category) in ordered.enumerated() {
+            category.sortOrder = index
+        }
+    }
+
+    private func delete(at offsets: IndexSet) {
+        for index in offsets {
+            modelContext.delete(categories[index])
+        }
+    }
+}
+
+private struct CategorySettingsRow: View {
+    let category: SpendingCategory
+
+    var body: some View {
+        HStack(spacing: 12) {
+            CategoryBadge(category: category)
+            Text(category.name)
+            Spacer()
+            if let budget = category.monthlyBudget {
+                MoneyText(budget)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}

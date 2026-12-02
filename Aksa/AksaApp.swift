@@ -5,7 +5,7 @@ import SwiftUI
 struct AksaApp: App {
     var body: some Scene {
         WindowGroup {
-            PaymentsView()
+            RootView()
         }
         .modelContainer(Store.container)
     }

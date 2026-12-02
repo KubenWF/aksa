@@ -94,8 +94,7 @@ private struct DayHeader: View {
         HStack {
             Text(day, format: .dateTime.weekday(.wide).day().month(.wide))
             Spacer()
-            Text(total, format: .number.precision(.fractionLength(2)))
-                .monospacedDigit()
+            MoneyText(total)
         }
     }
 }
@@ -119,8 +118,7 @@ private struct PaymentRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                Text(payment.amount, format: .number.precision(.fractionLength(2)))
-                    .monospacedDigit()
+                MoneyText(payment.amount)
                 Text(payment.date, format: .dateTime.hour().minute())
                     .font(.caption)
                     .foregroundStyle(.secondary)
