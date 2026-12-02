@@ -1,0 +1,8 @@
+// Signing. Xcode needs your Apple team to put the app on a phone. It goes in Local.xcconfig, next
+// to this file, which git ignores because it is yours, not the project's. One line:
+//
+//     DEVELOPMENT_TEAM = ABCDE12345
+//
+// The "?" makes the include optional, so the project still opens without it.
+CODE_SIGN_STYLE = Automatic
+#include? "Local.xcconfig"
