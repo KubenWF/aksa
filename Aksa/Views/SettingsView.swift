@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// The currency, the monthly budget, and the list of categories with their budgets.
+/// The currency, the monthly budget, the categories with their budgets, the backup and the setup guide.
 struct SettingsView: View {
     @AppStorage(Preferences.currencyKey) private var currencyCode = Preferences.defaultCurrency
     @AppStorage(Preferences.budgetKey) private var budgetText = ""
@@ -53,6 +53,14 @@ struct SettingsView: View {
                         SectionLabel(title: "Categories")
                     } footer: {
                         Footnote("Deleting a category leaves its payments uncategorized.")
+                    }
+
+                    BackupSection()
+
+                    Section {
+                        NavigationLink("How to log Apple Pay payments") { SetupGuideView() }
+                    } header: {
+                        SectionLabel(title: "Setup")
                     }
                 }
                 .formOnPaper()
