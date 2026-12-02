@@ -15,7 +15,7 @@ enum SeedCategories {
             "lidl", "aldi", "biedronka", "zabka", "carrefour", "auchan", "kaufland", "tesco", "spar",
             "rewe", "edeka", "netto", "penny", "dino", "stokrotka", "lewiatan", "intermarche",
             "billa", "coop", "migros", "walmart", "costco", "whole foods", "trader joe",
-            "supermarket", "market", "grocery", "piekarnia", "bakery",
+            "supermarket", "market", "grocery", "piekarnia", "bakery", "rossman",
         ]),
         Seed(name: "Eating out", symbol: "fork.knife", colorName: "orange", keywords: [
             "mcdonald", "kfc", "burger king", "subway", "starbucks", "costa", "pizza", "sushi",
@@ -34,7 +34,7 @@ enum SeedCategories {
             "tk maxx", "uniqlo", "nike", "adidas", "thomann", "aliexpress", "temu",
         ]),
         Seed(name: "Health", symbol: "cross.case", colorName: "red", keywords: [
-            "apteka", "pharmacy", "rossmann", "hebe", "dm", "super pharm", "medicover", "luxmed",
+            "apteka", "pharmacy", "hebe", "dm", "super pharm", "medicover", "luxmed",
             "lux med", "enel med", "dentist", "dental", "stomatolog", "clinic", "klinika", "optyk",
             "gym", "fitness", "booksy", "barber", "fryzjer",
         ]),

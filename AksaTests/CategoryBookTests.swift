@@ -39,7 +39,9 @@ struct CategoryBookTests {
     }
 
     @Test func sortsAKnownMerchant() throws {
-        #expect(try pay(at: "LIDL 1432").category?.name == "Groceries")
+        for shop in ["LIDL 1432", "Biedronka 88", "ŻABKA Z5512", "Rossmann 12", "ROSSMAN"] {
+            #expect(try pay(at: shop).category?.name == "Groceries")
+        }
         #expect(try pay(at: "Corner Shop").category == nil)
     }
 
