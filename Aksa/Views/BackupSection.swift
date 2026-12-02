@@ -34,7 +34,7 @@ struct BackupSection: View {
                     Button("Restore", action: restore)
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Missing payments and subscriptions are added. Categories, budgets and currency take the backup's values.")
+                    Text("Whatever is missing is added. Categories, budgets and currency take the backup's values.")
                 }
         } header: {
             SectionLabel(title: "Backup")
@@ -73,7 +73,11 @@ struct BackupSection: View {
             let restored = try Backup(context: modelContext).restore(fileToRestore)
             try SubscriptionBook(context: modelContext).recordDue(now: .now)
             RenewalReminders.reschedule(try modelContext.fetch(FetchDescriptor<Subscription>()))
-            message = "Payments added: \(restored.payments). Subscriptions added: \(restored.subscriptions)."
+            message = """
+            Payments added: \(restored.payments). Subscriptions: \(restored.subscriptions). \
+            Trainings: \(restored.trainings). Sessions: \(restored.sessions). \
+            Foods: \(restored.foods). Weights: \(restored.weights).
+            """
         } catch {
             message = error.localizedDescription
         }

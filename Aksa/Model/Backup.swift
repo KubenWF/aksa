@@ -9,6 +9,10 @@ struct Backup {
     struct Restored: Equatable {
         var payments = 0
         var subscriptions = 0
+        var trainings = 0
+        var sessions = 0
+        var foods = 0
+        var weights = 0
     }
 
     enum Failure: LocalizedError, Equatable {
@@ -26,10 +30,15 @@ struct Backup {
     private enum Column: String, CaseIterable {
         case type, date, amount, name, category, comment, card, source, cycle, anchor, active
         case symbol, colour, keywords, order, needsReview, rawAmount
+        case parent, weight, reps, done, calories, protein
+
+        /// The columns of the first backups, which every backup has.
+        static let required: [Column] = [.type, .date, .amount, .name]
     }
 
     private enum RowType: String {
         case setting, category, rule, subscription, payment
+        case training, plannedExercise, session, sessionExercise, food, bodyWeight
     }
 
     private typealias Row = [Column: String]
@@ -42,7 +51,8 @@ struct Backup {
     // MARK: Export
 
     func export() throws -> String {
-        let rows = try settingRows() + categoryRows() + ruleRows() + subscriptionRows() + paymentRows()
+        let money = try settingRows() + categoryRows() + ruleRows() + subscriptionRows() + paymentRows()
+        let rows = try money + trainingRows() + sessionRows() + dietRows()
         let table = [Column.allCases.map(\.rawValue)] + rows.map { row in
             Column.allCases.map { row[$0] ?? "" }
         }
@@ -108,17 +118,88 @@ struct Backup {
         }
     }
 
+    private func trainingRows() throws -> [Row] {
+        try context.fetch(FetchDescriptor<Training>(sortBy: [SortDescriptor(\.sortOrder)])).flatMap { training in
+            let exercises: [Row] = training.orderedExercises.map { exercise in
+                [
+                    .type: RowType.plannedExercise.rawValue,
+                    .parent: training.name,
+                    .name: exercise.name,
+                    .weight: Self.text(exercise.weight),
+                    .reps: Self.text(exercise.reps),
+                    .comment: exercise.note,
+                    .order: String(exercise.sortOrder),
+                ]
+            }
+            let row: Row = [
+                .type: RowType.training.rawValue, .name: training.name, .order: String(training.sortOrder),
+            ]
+            return [row] + exercises
+        }
+    }
+
+    private func sessionRows() throws -> [Row] {
+        try context.fetch(FetchDescriptor<TrainingSession>(sortBy: [SortDescriptor(\.date)])).flatMap { session in
+            let date = session.date.formatted(Self.dateStyle)
+            let exercises: [Row] = session.orderedExercises.map { exercise in
+                [
+                    .type: RowType.sessionExercise.rawValue,
+                    .date: date,
+                    .parent: session.trainingName,
+                    .name: exercise.name,
+                    .weight: Self.text(exercise.weight),
+                    .reps: Self.text(exercise.reps),
+                    .comment: exercise.note,
+                    .done: String(exercise.isDone),
+                    .order: String(exercise.sortOrder),
+                ]
+            }
+            let row: Row = [.type: RowType.session.rawValue, .date: date, .name: session.trainingName]
+            return [row] + exercises
+        }
+    }
+
+    private func dietRows() throws -> [Row] {
+        let foods: [Row] = try context.fetch(FetchDescriptor<FoodEntry>(sortBy: [SortDescriptor(\.date)])).map { food in
+            [
+                .type: RowType.food.rawValue,
+                .date: food.date.formatted(Self.dateStyle),
+                .name: food.name,
+                .calories: Self.text(food.calories),
+                .protein: Self.text(food.protein),
+            ]
+        }
+        let weights: [Row] = try context.fetch(FetchDescriptor<BodyWeight>(sortBy: [SortDescriptor(\.date)])).map { weight in
+            [
+                .type: RowType.bodyWeight.rawValue,
+                .date: weight.date.formatted(Self.dateStyle),
+                .weight: Self.text(weight.kilograms),
+            ]
+        }
+        return foods + weights
+    }
+
+    private static func text(_ number: Decimal?) -> String {
+        number.map { "\($0)" } ?? ""
+    }
+
+    private static func text(_ number: Int?) -> String {
+        number.map(String.init) ?? ""
+    }
+
     // MARK: Restore
 
     /// Adds what the file has and Aksa does not. Settings and categories take the file's values;
-    /// payments, subscriptions and learned merchants already here stay as they are. A file that
-    /// cannot be read in full changes nothing.
+    /// everything else already here stays as it is. A file that cannot be read in full changes
+    /// nothing.
     func restore(_ text: String) throws -> Restored {
         let rows = try Self.rows(of: text)
         // Unsaved changes made before the restore must not be lost if it fails.
         try context.save()
         do {
-            let restored = try apply(rows)
+            var restored = try apply(rows)
+            try applyTrainings(rows, &restored)
+            try applyDiet(rows, &restored)
             try context.save()
             applySettings(rows)
             return restored
@@ -130,12 +211,16 @@ struct Backup {
 
     private static func rows(of text: String) throws -> [(number: Int, row: Row)] {
         guard let table = CSV.decode(text), let header = table.first,
-              header == Column.allCases.map(\.rawValue)
+              Column.required.allSatisfy({ header.contains($0.rawValue) })
         else { throw Failure.notABackup }
 
         return try table.enumerated().dropFirst().map { index, fields in
             guard fields.count == header.count else { throw Failure.unreadableRow(index + 1) }
-            return (index + 1, Row(uniqueKeysWithValues: zip(Column.allCases, fields)))
+            var row: Row = [:]
+            for (title, field) in zip(header, fields) {
+                if let column = Column(rawValue: title) { row[column] = field }
+            }
+            return (index + 1, row)
         }
     }
 
@@ -169,7 +254,7 @@ struct Backup {
             guard let type = RowType(rawValue: row[.type] ?? "") else { throw Failure.unreadableRow(number) }
             let category = categories[row[.category] ?? ""]
             switch type {
-            case .setting, .category:
+            case .setting, .category, .training, .plannedExercise, .session, .sessionExercise, .food, .bodyWeight:
                 break
             case .rule:
                 let key = row[.name] ?? ""
@@ -192,6 +277,101 @@ struct Backup {
             }
         }
         return restored
+    }
+
+    private func applyTrainings(_ rows: [(number: Int, row: Row)], _ restored: inout Restored) throws {
+        let knownTrainings = Set(try context.fetch(FetchDescriptor<Training>()).map(\.name))
+        let knownSessions = Set(try context.fetch(FetchDescriptor<TrainingSession>()).map {
+            DatedName(date: $0.date, name: $0.trainingName)
+        })
+        // Only new ones take exercises; a nil stands for one that was already here.
+        var trainings: [String: Training?] = [:]
+        var sessions: [DatedName: TrainingSession?] = [:]
+
+        for (number, row) in rows {
+            let name = row[.name] ?? ""
+            switch RowType(rawValue: row[.type] ?? "") {
+            case .training:
+                guard !name.isEmpty, let order = Int(row[.order] ?? "") else { throw Failure.unreadableRow(number) }
+                guard !knownTrainings.contains(name) else {
+                    trainings.updateValue(nil, forKey: name)
+                    continue
+                }
+                let training = Training(name: name, sortOrder: order)
+                context.insert(training)
+                trainings.updateValue(training, forKey: name)
+                restored.trainings += 1
+            case .plannedExercise:
+                guard let exercise = Self.exercise(row), let parent = trainings[row[.parent] ?? ""]
+                else { throw Failure.unreadableRow(number) }
+                guard let training = parent else { continue }
+                let planned = PlannedExercise(
+                    name: exercise.line.name, weight: exercise.line.weight, reps: exercise.line.reps,
+                    note: exercise.line.note, sortOrder: exercise.order
+                )
+                context.insert(planned)
+                planned.training = training
+            case .session:
+                guard let date = Self.date(row[.date]) else { throw Failure.unreadableRow(number) }
+                let key = DatedName(date: date, name: name)
+                guard !knownSessions.contains(key) else {
+                    sessions.updateValue(nil, forKey: key)
+                    continue
+                }
+                let session = TrainingSession(date: date, trainingName: name)
+                context.insert(session)
+                sessions.updateValue(session, forKey: key)
+                restored.sessions += 1
+            case .sessionExercise:
+                guard let exercise = Self.exercise(row), let date = Self.date(row[.date]),
+                      let isDone = Bool(row[.done] ?? ""),
+                      let parent = sessions[DatedName(date: date, name: row[.parent] ?? "")]
+                else { throw Failure.unreadableRow(number) }
+                guard let session = parent else { continue }
+                let done = SessionExercise(
+                    name: exercise.line.name, weight: exercise.line.weight, reps: exercise.line.reps,
+                    note: exercise.line.note, sortOrder: exercise.order, isDone: isDone
+                )
+                context.insert(done)
+                done.session = session
+            default:
+                break
+            }
+        }
+    }
+
+    private func applyDiet(_ rows: [(number: Int, row: Row)], _ restored: inout Restored) throws {
+        let knownFoods = Set(try context.fetch(FetchDescriptor<FoodEntry>()).map { DatedName(date: $0.date, name: $0.name) })
+        let knownWeights = Set(try context.fetch(FetchDescriptor<BodyWeight>()).map { DatedName(date: $0.date, name: "") })
+
+        for (number, row) in rows {
+            switch RowType(rawValue: row[.type] ?? "") {
+            case .food:
+                guard let date = Self.date(row[.date]), let name = row[.name], !name.isEmpty
+                else { throw Failure.unreadableRow(number) }
+                guard !knownFoods.contains(DatedName(date: date, name: name)) else { continue }
+                context.insert(FoodEntry(
+                    date: date, name: name, calories: Int(row[.calories] ?? ""), protein: Self.decimal(row[.protein])
+                ))
+                restored.foods += 1
+            case .bodyWeight:
+                guard let date = Self.date(row[.date]), let kilograms = Self.decimal(row[.weight])
+                else { throw Failure.unreadableRow(number) }
+                guard !knownWeights.contains(DatedName(date: date, name: "")) else { continue }
+                context.insert(BodyWeight(date: date, kilograms: kilograms))
+                restored.weights += 1
+            default:
+                break
+            }
+        }
+    }
+
+    private static func exercise(_ row: Row) -> (line: ExerciseLine, order: Int)? {
+        guard let name = row[.name], !name.isEmpty, let order = Int(row[.order] ?? "") else { return nil }
+        let line = ExerciseLine(
+            name: name, weight: decimal(row[.weight]), reps: Int(row[.reps] ?? ""), note: row[.comment] ?? ""
+        )
+        return (line, order)
     }
 
     private func applySettings(_ rows: [(number: Int, row: Row)]) {
@@ -241,6 +421,17 @@ struct Backup {
     private static func decimal(_ text: String?) -> Decimal? {
         guard let text, text.wholeMatch(of: /-?[0-9]+(\.[0-9]+)?/) != nil else { return nil }
         return Decimal(string: text, locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    /// What makes two sessions, foods or weights the same one.
+    private struct DatedName: Hashable {
+        let second: Int
+        let name: String
+
+        init(date: Date, name: String) {
+            second = Int(date.timeIntervalSince1970.rounded(.down))
+            self.name = name
+        }
     }
 
     /// What makes two payments the same one. The file keeps whole seconds.

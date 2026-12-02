@@ -51,18 +51,8 @@ struct MonthView: View {
             .padding(.bottom, 32)
         }
         .background(Theme.paper)
-        .safeAreaInset(edge: .top, spacing: 0) { statusBarBackground }
         .foregroundStyle(Theme.ink)
         .font(Theme.text())
-    }
-
-    /// Carries the block's pink up behind the clock. Over budget the block is black, which would hide
-    /// the clock, so the top stays paper.
-    private var statusBarBackground: some View {
-        let isOver = budget.map { summary.spent + stillDue > $0 } ?? false
-        return Color.clear
-            .frame(height: 0)
-            .background((isOver ? Theme.paper : Theme.pink).ignoresSafeArea(edges: .top))
     }
 
     private var entries: [SpendingEntry<SpendingCategory>] {
@@ -156,22 +146,8 @@ private struct MonthBlock: View {
             Text(summary.month.start, format: .dateTime.month(.wide).year())
                 .font(Theme.mono(14))
             Spacer()
-            arrow("chevron.left", label: "Previous month") { step(-1) }
-            arrow("chevron.right", label: "Next month") { step(1) }
-                .disabled(!canGoForward)
-                .opacity(canGoForward ? 1 : 0.3)
+            StepArrows(unit: "month", canGoForward: canGoForward, step: step)
         }
-    }
-
-    private func arrow(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 
     private func line(_ amount: Decimal, _ words: String, _ other: Decimal? = nil) -> some View {

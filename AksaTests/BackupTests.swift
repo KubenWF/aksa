@@ -35,6 +35,7 @@ struct BackupTests {
     static func database() throws -> (ModelContainer, ModelContext) {
         let container = try ModelContainer(
             for: Payment.self, SpendingCategory.self, MerchantRule.self, Subscription.self,
+            Training.self, TrainingSession.self, FoodEntry.self, BodyWeight.self,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true)
         )
         try CategoryBook(context: container.mainContext).seedIfEmpty()
@@ -70,6 +71,18 @@ struct BackupTests {
         music.nextPayment = Date(timeIntervalSince1970: 1_811_536_000)
         music.isActive = false
         music.category = pets
+        let training = Training(name: "Legs, heavy", sortOrder: 1)
+        context.insert(training)
+        for (index, name) in ["Squat", "Crunch"].enumerated() {
+            let planned = PlannedExercise(name: name, weight: index == 0 ? 7.5 : nil, reps: 8, note: "12-15 + \"drop\"", sortOrder: index)
+            context.insert(planned)
+            planned.training = training
+        }
+        let session = try TrainingBook(context: context).start(training, now: Date(timeIntervalSince1970: 1_790_000_100.5))
+        session.orderedExercises[0].isDone = true
+        context.insert(FoodEntry(date: Date(timeIntervalSince1970: 1_790_000_200), name: "Rice, chicken", calories: 600, protein: 45.5))
+        context.insert(FoodEntry(date: Date(timeIntervalSince1970: 1_790_000_300), name: "Coffee", calories: nil, protein: nil))
+        context.insert(BodyWeight(date: Date(timeIntervalSince1970: 1_790_000_400), kilograms: 82.4))
         try context.save()
     }
 
@@ -80,7 +93,9 @@ struct BackupTests {
         let newDefaults = Self.emptyDefaults()
         let restored = try Backup(context: newContext, defaults: newDefaults).restore(text)
 
-        #expect(restored == Backup.Restored(payments: 2, subscriptions: 1))
+        #expect(restored == Backup.Restored(
+            payments: 2, subscriptions: 1, trainings: 1, sessions: 1, foods: 2, weights: 1
+        ))
         #expect(newDefaults.string(forKey: Preferences.budgetKey) == "3000,50")
         #expect(newDefaults.string(forKey: Preferences.currencyKey) == "PLN")
         #expect(try category("Groceries", in: newContext).monthlyBudget == Decimal(string: "800.25"))
@@ -98,7 +113,31 @@ struct BackupTests {
         #expect(music.nextPayment == Date(timeIntervalSince1970: 1_811_536_000))
         #expect(music.category?.name == "Pets, \"all\"")
         #expect(try CategoryBook(context: newContext).category(for: "Corner Shop 4")?.name == "Pets, \"all\"")
+
+        let training = try #require(try newContext.fetch(FetchDescriptor<Training>()).first)
+        #expect(training.orderedExercises.map(\.name) == ["Squat", "Crunch"])
+        #expect(training.orderedExercises.map(\.weight) == [Decimal(string: "7.5"), nil])
+        #expect(training.orderedExercises[0].note == "12-15 + \"drop\"")
+        let session = try #require(try newContext.fetch(FetchDescriptor<TrainingSession>()).first)
+        #expect(session.trainingName == "Legs, heavy")
+        #expect(session.orderedExercises.map(\.isDone) == [true, false])
+        let foods = try newContext.fetch(FetchDescriptor<FoodEntry>(sortBy: [SortDescriptor(\.date)]))
+        #expect(foods.map(\.calories) == [600, nil])
+        #expect(foods[0].protein == Decimal(string: "45.5"))
+        #expect(try newContext.fetch(FetchDescriptor<BodyWeight>()).first?.kilograms == Decimal(string: "82.4"))
         _ = newContainer
+    }
+
+    /// A file from before trainings and diet were added.
+    @Test func restoresAnOlderBackup() throws {
+        let text = """
+        type,date,amount,name,category,comment,card,source,cycle,anchor,active,symbol,colour,keywords,order,needsReview,rawAmount
+        payment,2026-12-01T10:00:00Z,12.5,Lidl,Groceries,,Visa,automatic,,,,,,,,false,
+
+        """
+        let restored = try backup.restore(text)
+        #expect(restored == Backup.Restored(payments: 1))
+        #expect(try context.fetch(FetchDescriptor<Payment>()).first?.category?.name == "Groceries")
     }
 
     @Test func restoringTwiceAddsNothing() throws {
@@ -107,6 +146,8 @@ struct BackupTests {
         #expect(restored == Backup.Restored())
         #expect(try context.fetchCount(FetchDescriptor<Payment>()) == 2)
         #expect(try context.fetchCount(FetchDescriptor<MerchantRule>()) == 1)
+        #expect(try context.fetchCount(FetchDescriptor<PlannedExercise>()) == 2)
+        #expect(try context.fetchCount(FetchDescriptor<SessionExercise>()) == 2)
     }
 
     @Test func aBadRowChangesNothing() throws {
@@ -117,6 +158,7 @@ struct BackupTests {
             try Backup(context: newContext, defaults: Self.emptyDefaults()).restore(text)
         }
         #expect(try newContext.fetchCount(FetchDescriptor<Payment>()) == 0)
+        #expect(try newContext.fetchCount(FetchDescriptor<Training>()) == 0)
         #expect(try newContext.fetchCount(FetchDescriptor<SpendingCategory>()) == SeedCategories.all.count)
         #expect(try category("Groceries", in: newContext).monthlyBudget == nil)
         _ = newContainer
