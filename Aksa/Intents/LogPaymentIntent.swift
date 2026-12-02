@@ -37,6 +37,7 @@ struct LogPaymentIntent: AppIntent {
         )
         let context = Store.container.mainContext
         context.insert(payment)
+        payment.category = try CategoryBook(context: context).category(for: payment.merchant)
         try context.save()
         return .result()
     }

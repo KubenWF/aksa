@@ -5,7 +5,9 @@ import SwiftData
 enum Store {
     static let container: ModelContainer = {
         do {
-            return try ModelContainer(for: Payment.self)
+            let container = try ModelContainer(for: Payment.self, SpendingCategory.self, MerchantRule.self)
+            try CategoryBook(context: ModelContext(container)).seedIfEmpty()
+            return container
         } catch {
             fatalError("Aksa cannot open its database: \(error)")
         }

@@ -19,6 +19,8 @@ final class Payment {
     var needsReview: Bool
     /// What Shortcuts passed as the amount, kept so an unread amount can be fixed and the parser improved.
     var rawAmount: String
+    /// Nil is "Uncategorized".
+    var category: SpendingCategory?
 
     init(
         date: Date = .now,
