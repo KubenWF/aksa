@@ -21,6 +21,9 @@ final class SpendingCategory {
     @Relationship(deleteRule: .cascade, inverse: \MerchantRule.category)
     var rules: [MerchantRule] = []
 
+    @Relationship(deleteRule: .nullify, inverse: \Subscription.category)
+    var subscriptions: [Subscription] = []
+
     init(name: String, symbol: String, colorName: String, sortOrder: Int, keywords: [String] = []) {
         self.name = name
         self.symbol = symbol

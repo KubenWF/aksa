@@ -51,6 +51,18 @@ struct CategoryBook {
         }
     }
 
+    /// Gives a database from before subscriptions existed their category.
+    func addSubscriptionsCategory() throws {
+        let existing = try context.fetch(FetchDescriptor<SpendingCategory>())
+        let name = SeedCategories.subscriptionsName
+        guard !existing.contains(where: { $0.name == name }),
+              let seed = SeedCategories.all.first(where: { $0.name == name })
+        else { return }
+        let lastSortOrder = existing.map(\.sortOrder).max() ?? -1
+        context.insert(SeedCategories.make(seed, sortOrder: lastSortOrder + 1))
+        try context.save()
+    }
+
     /// Fills a new database with the starting categories and sorts the payments already there.
     func seedIfEmpty() throws {
         guard try context.fetchCount(FetchDescriptor<SpendingCategory>()) == 0 else { return }

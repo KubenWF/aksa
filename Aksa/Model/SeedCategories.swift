@@ -8,6 +8,8 @@ enum SeedCategories {
         let keywords: [String]
     }
 
+    static let subscriptionsName = "Subscriptions"
+
     static let all: [Seed] = [
         Seed(name: "Groceries", symbol: "cart", colorName: "green", keywords: [
             "lidl", "aldi", "biedronka", "zabka", "carrefour", "auchan", "kaufland", "tesco", "spar",
@@ -45,18 +47,24 @@ enum SeedCategories {
             "orange", "t mobile", "vodafone", "upc", "vectra", "netia", "tauron",
             "pge", "enea", "energa", "pgnig", "insurance", "pzu", "rent", "czynsz",
         ]),
+        Seed(name: subscriptionsName, symbol: "arrow.triangle.2.circlepath", colorName: "yellow", keywords: [
+            "spotify", "netflix", "youtube", "icloud", "apple com bill", "hbo", "disney", "claude",
+            "anthropic", "openai", "chatgpt", "adobe", "patreon",
+        ]),
         Seed(name: "Other", symbol: "square.grid.2x2", colorName: "mint", keywords: []),
     ]
 
     static func make() -> [SpendingCategory] {
-        all.enumerated().map { index, seed in
-            SpendingCategory(
-                name: seed.name,
-                symbol: seed.symbol,
-                colorName: seed.colorName,
-                sortOrder: index,
-                keywords: seed.keywords
-            )
-        }
+        all.enumerated().map { index, seed in make(seed, sortOrder: index) }
+    }
+
+    static func make(_ seed: Seed, sortOrder: Int) -> SpendingCategory {
+        SpendingCategory(
+            name: seed.name,
+            symbol: seed.symbol,
+            colorName: seed.colorName,
+            sortOrder: sortOrder,
+            keywords: seed.keywords
+        )
     }
 }

@@ -4,6 +4,8 @@ A personal spending tracker for one iPhone: SwiftUI, SwiftData, App Intents, iOS
 
 - Apple Pay history cannot be read by an app. Payments arrive through the Shortcuts "Transaction" automation, which runs `LogPaymentIntent` (`Aksa/Intents/`). Its parameter names and types are what the user's automation is wired to: changing them breaks the automation until they set it up again.
 - `Aksa.xcodeproj` is generated: change `project.yml`, then run `xcodegen`.
+- The look is in `Aksa/Views/Theme.swift`: near-black, near-white and pink, Helvetica Neue and JetBrains Mono, square corners, always light. Only fonts with an open licence go in the repo, which is public, as is everything else here: no team or device IDs, no real payments or subscriptions.
+- A subscription becomes a `Payment` when its date comes (`SubscriptionBook`), so past payments keep their price.
 - Logic that can be wrong goes in `Aksa/Logic/` as plain Swift with tests in `AksaTests/` (Swift Testing).
 - Tests: `xcodebuild test -scheme Aksa -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build/sim`, then `xcrun simctl shutdown all`. SwiftData prints "CoreData: error: Failed to stat path" on a first launch; it is creating its folder.
 - Phone: `xcodebuild build -scheme Aksa -destination 'id=<phone UDID>' -derivedDataPath build/ios-device -allowProvisioningUpdates`, then `xcrun devicectl device install app`. Install over the app, never delete it first: deleting it deletes the payments.

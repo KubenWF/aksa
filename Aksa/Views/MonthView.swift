@@ -7,6 +7,7 @@ struct MonthView: View {
     let openSettings: () -> Void
 
     @Query private var payments: [Payment]
+    @Query private var subscriptions: [Subscription]
     @Query(sort: \SpendingCategory.sortOrder) private var categories: [SpendingCategory]
     @AppStorage(Preferences.budgetKey) private var budgetText = ""
     /// Any moment of the month shown.
@@ -15,36 +16,53 @@ struct MonthView: View {
     private let calendar = Calendar.current
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    BudgetCard(summary: summary, budget: budget, calendar: calendar, openSettings: openSettings)
-                }
-                Section("Day by day") {
-                    DailyChart(days: summary.days)
-                }
-                Section("Categories") {
-                    if categoryLines.isEmpty {
-                        Text("Nothing spent this month.")
-                            .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 36) {
+                MonthBlock(
+                    summary: summary,
+                    stillDue: stillDue,
+                    budget: budget,
+                    calendar: calendar,
+                    canGoForward: !showsCurrentMonth,
+                    step: step,
+                    openSettings: openSettings
+                )
+                Group {
+                    VStack(alignment: .leading, spacing: 12) {
+                        SectionLabel(title: "Day by day")
+                        DailyChart(days: summary.days)
                     }
-                    ForEach(categoryLines, id: \.category) { line in
-                        CategoryLine(category: line.category, spent: line.spent, budget: line.category?.monthlyBudget)
+                    VStack(alignment: .leading, spacing: 16) {
+                        SectionLabel(title: "Categories")
+                        if categoryLines.isEmpty {
+                            Text("Nothing spent this month.")
+                                .foregroundStyle(Theme.quiet)
+                        }
+                        ForEach(categoryLines, id: \.category) { line in
+                            CategoryLine(category: line.category, spent: line.spent, budget: line.category?.monthlyBudget)
+                        }
+                    }
+                    if let budget, !finishedMonths(budget: budget).isEmpty {
+                        KeptSection(months: finishedMonths(budget: budget))
                     }
                 }
-                if let budget, !finishedMonths(budget: budget).isEmpty {
-                    KeptSection(months: finishedMonths(budget: budget))
-                }
+                .padding(.horizontal, Theme.margin)
             }
-            .navigationTitle(summary.month.start.formatted(.dateTime.month(.wide).year()))
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button("Previous month", systemImage: "chevron.left") { step(by: -1) }
-                    Button("Next month", systemImage: "chevron.right") { step(by: 1) }
-                        .disabled(showsCurrentMonth)
-                }
-            }
+            .padding(.bottom, 32)
         }
+        .background(Theme.paper)
+        .safeAreaInset(edge: .top, spacing: 0) { statusBarBackground }
+        .foregroundStyle(Theme.ink)
+        .font(Theme.text())
+    }
+
+    /// Carries the block's pink up behind the clock. Over budget the block is black, which would hide
+    /// the clock, so the top stays paper.
+    private var statusBarBackground: some View {
+        let isOver = budget.map { summary.spent + stillDue > $0 } ?? false
+        return Color.clear
+            .frame(height: 0)
+            .background((isOver ? Theme.paper : Theme.pink).ignoresSafeArea(edges: .top))
     }
 
     private var entries: [SpendingEntry<SpendingCategory>] {
@@ -53,6 +71,11 @@ struct MonthView: View {
 
     private var summary: MonthSummary<SpendingCategory> {
         MonthSummary(entries: entries, monthOf: shownMonth, calendar: calendar)
+    }
+
+    /// Subscriptions not paid yet this month. Past months have none left.
+    private var stillDue: Decimal {
+        subscriptions.reduce(0) { $0 + $1.stillDue(in: summary.month, calendar: calendar) }
     }
 
     private var budget: Decimal? {
@@ -81,71 +104,100 @@ struct MonthView: View {
     }
 }
 
-private struct BudgetCard: View {
+/// The month's main number on a block of pink, which turns black once the month is over budget.
+private struct MonthBlock: View {
     let summary: MonthSummary<SpendingCategory>
+    let stillDue: Decimal
     let budget: Decimal?
     let calendar: Calendar
+    let canGoForward: Bool
+    let step: (Int) -> Void
     let openSettings: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let budget {
-                let left = budget - summary.spent
-                Text(left >= 0 ? "Left" : "Over budget")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            monthPicker
+            Spacer().frame(height: 12)
+            if let left {
+                Tag(text: left >= 0 ? "Left" : "Over budget", foreground: block, background: marks)
                 MoneyText(abs(left))
-                    .font(.system(.largeTitle, design: .rounded, weight: .semibold))
-                    .foregroundStyle(left >= 0 ? Color.primary : Color.red)
-                BudgetBar(spent: summary.spent, budget: budget)
-                HStack(spacing: 4) {
-                    MoneyText(summary.spent)
-                    Text("spent of")
-                    MoneyText(budget)
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                if let daysLeft = summary.daysLeft(from: .now, calendar: calendar), daysLeft > 0, left > 0 {
-                    HStack(spacing: 4) {
-                        MoneyText(left / Decimal(daysLeft))
-                        Text("a day for \(daysLeft) more days")
+                    .headline(72)
+            } else {
+                Tag(text: "Spent", foreground: block, background: marks)
+                MoneyText(summary.spent)
+                    .headline(72)
+            }
+            if let budget, let left {
+                BudgetLine(spent: summary.spent + stillDue, budget: budget)
+                VStack(alignment: .leading, spacing: 4) {
+                    line(summary.spent, "spent of", budget)
+                    if let daysLeft = summary.daysLeft(from: .now, calendar: calendar), daysLeft > 0, left > 0 {
+                        line(left / Decimal(daysLeft), daysLeft == 1 ? "for today" : "a day for \(daysLeft) more days")
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    if stillDue > 0 { line(stillDue, "in subscriptions still to come") }
                 }
             } else {
-                Text("Spent")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                MoneyText(summary.spent)
-                    .font(.system(.largeTitle, design: .rounded, weight: .semibold))
-                Button("Set a monthly budget", action: openSettings)
+                if stillDue > 0 { line(stillDue, "in subscriptions still to come") }
+                Button(action: openSettings) {
+                    Text("Set a monthly budget").underlinedLink()
+                }
+                .buttonStyle(.plain)
             }
         }
-        .padding(.vertical, 6)
-    }
-}
-
-/// How much of a budget is used: fills left to right, red once over.
-struct BudgetBar: View {
-    let spent: Decimal
-    let budget: Decimal
-
-    var body: some View {
-        ProgressView(value: fraction)
-            .tint(spent > budget ? .red : .accentColor)
+        .padding(Theme.margin)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(marks)
+        .overlay { CropMarks().stroke(marks, lineWidth: Theme.hairline).padding(8) }
+        .background(block)
     }
 
-    private var fraction: Double {
-        guard budget > 0 else { return spent > 0 ? 1 : 0 }
-        return min(1, max(0, Double(truncating: (spent / budget) as NSNumber)))
+    private var monthPicker: some View {
+        HStack(spacing: 0) {
+            Text(summary.month.start, format: .dateTime.month(.wide).year())
+                .font(Theme.mono(14))
+            Spacer()
+            arrow("chevron.left", label: "Previous month") { step(-1) }
+            arrow("chevron.right", label: "Next month") { step(1) }
+                .disabled(!canGoForward)
+                .opacity(canGoForward ? 1 : 0.3)
+        }
     }
+
+    private func arrow(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .medium))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func line(_ amount: Decimal, _ words: String, _ other: Decimal? = nil) -> some View {
+        HStack(spacing: 6) {
+            MoneyText(amount)
+            Text(words)
+            if let other { MoneyText(other) }
+        }
+        .font(Theme.mono(13))
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+    }
+
+    private var left: Decimal? {
+        budget.map { $0 - summary.spent - stillDue }
+    }
+
+    private var isOver: Bool { (left ?? 0) < 0 }
+    private var block: Color { isOver ? Theme.ink : Theme.pink }
+    private var marks: Color { isOver ? Theme.pink : Theme.ink }
 }
 
 private struct DailyChart: View {
     let days: [MonthSummary<SpendingCategory>.DayTotal]
 
-    private static let height: CGFloat = 140
+    private static let height: CGFloat = 130
 
     var body: some View {
         Chart(days) { day in
@@ -153,15 +205,25 @@ private struct DailyChart: View {
                 x: .value("Day", day.day, unit: .day),
                 y: .value("Spent", Double(truncating: day.spent as NSNumber))
             )
+            .foregroundStyle(Theme.ink)
+            .cornerRadius(0)
         }
         .chartXAxis {
             AxisMarks(values: .stride(by: .day, count: 7)) { _ in
-                AxisGridLine()
                 AxisValueLabel(format: .dateTime.day())
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.quiet)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+                AxisGridLine().foregroundStyle(Theme.mist)
+                AxisValueLabel()
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.quiet)
             }
         }
         .frame(height: Self.height)
-        .padding(.vertical, 6)
     }
 }
 
@@ -171,23 +233,31 @@ private struct CategoryLine: View {
     let budget: Decimal?
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             CategoryBadge(category: category)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text(category.displayName)
+                        .font(Theme.grotesk(16))
                     Spacer()
                     MoneyText(spent)
+                        .font(Theme.mono(14))
                 }
+                .frame(minHeight: 34)
                 if let budget {
-                    BudgetBar(spent: spent, budget: budget)
-                    HStack(spacing: 4) {
-                        MoneyText(abs(budget - spent))
-                        Text(spent > budget ? "over" : "left of")
-                        if spent <= budget { MoneyText(budget) }
+                    BudgetLine(spent: spent, budget: budget)
+                    HStack(spacing: 6) {
+                        if spent > budget {
+                            Tag(text: "Over")
+                            MoneyText(spent - budget)
+                        } else {
+                            MoneyText(budget - spent)
+                            Text("left of")
+                            MoneyText(budget)
+                        }
                     }
-                    .font(.caption)
-                    .foregroundStyle(spent > budget ? Color.red : Color.secondary)
+                    .font(Theme.mono())
+                    .foregroundStyle(Theme.quiet)
                 }
             }
         }
@@ -200,30 +270,19 @@ private struct KeptSection: View {
     private static let monthsShown = 6
 
     var body: some View {
-        Section {
-            HStack {
-                Text("Kept so far")
-                    .font(.headline)
-                Spacer()
-                amount(months.reduce(0) { $0 + $1.kept })
-                    .font(.headline)
-            }
+        VStack(alignment: .leading, spacing: 14) {
+            SectionLabel(title: "Kept under budget")
+            MoneyText(months.reduce(0) { $0 + $1.kept })
+                .headline(46)
             ForEach(months.prefix(Self.monthsShown)) { month in
                 HStack {
                     Text(month.month, format: .dateTime.month(.wide).year())
                     Spacer()
-                    amount(month.kept)
+                    MoneyText(month.kept)
+                        .font(Theme.mono(14))
                 }
             }
-        } header: {
-            Text("Kept under budget")
-        } footer: {
-            Text("Each finished month's budget minus what was spent, counted against today's budget.")
+            Footnote("Each finished month's budget minus what was spent, counted against today's budget.")
         }
-    }
-
-    private func amount(_ kept: Decimal) -> some View {
-        MoneyText(kept)
-            .foregroundStyle(kept >= 0 ? Color.green : Color.red)
     }
 }

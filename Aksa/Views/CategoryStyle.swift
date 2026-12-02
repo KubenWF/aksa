@@ -4,22 +4,23 @@ import SwiftUI
 enum CategoryColor: String, CaseIterable {
     case red, orange, yellow, green, mint, blue, purple, pink, gray
 
+    /// Light enough for the near-black symbol drawn on them.
     var color: Color {
         switch self {
-        case .red: .red
-        case .orange: .orange
-        case .yellow: .yellow
-        case .green: .green
-        case .mint: .mint
-        case .blue: .blue
-        case .purple: .purple
-        case .pink: .pink
-        case .gray: .gray
+        case .red: Color(hex: 0xF2786D)
+        case .orange: Color(hex: 0xF7A978)
+        case .yellow: Color(hex: 0xF4DA76)
+        case .green: Color(hex: 0x62C993)
+        case .mint: Color(hex: 0x8CD6CF)
+        case .blue: Color(hex: 0x8DB9F2)
+        case .purple: Color(hex: 0xBBA3F0)
+        case .pink: Theme.pink
+        case .gray: Theme.mist
         }
     }
 }
 
-/// A category's symbol on its colour; a question mark on grey for "Uncategorized".
+/// A category's symbol on its colour; a question mark on paper for "Uncategorized".
 struct CategoryBadge: View {
     let category: SpendingCategory?
 
@@ -28,16 +29,17 @@ struct CategoryBadge: View {
 
     var body: some View {
         Image(systemName: category?.symbol ?? Self.uncategorizedSymbol)
-            .font(.subheadline)
-            .foregroundStyle(.white)
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(Theme.ink)
             .frame(width: Self.side, height: Self.side)
-            .background(tint, in: Circle())
+            .background(category?.tint ?? Theme.paper)
+            .border(Theme.ink, width: category == nil ? Theme.hairline : 0)
+            .accessibilityHidden(true)
     }
+}
 
-    private var tint: Color {
-        guard let category else { return Color(.systemGray3) }
-        return CategoryColor(rawValue: category.colorName)?.color ?? .gray
-    }
+extension SpendingCategory {
+    var tint: Color { CategoryColor(rawValue: colorName)?.color ?? Theme.mist }
 }
 
 extension Optional where Wrapped == SpendingCategory {

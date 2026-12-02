@@ -44,20 +44,20 @@ struct CategoryEditor: View {
                             .multilineTextAlignment(.trailing)
                     }
                 }
-                Section("Colour") {
+                Section {
                     HStack {
                         ForEach(CategoryColor.allCases, id: \.self) { choice in
                             Button {
                                 colorName = choice.rawValue
                             } label: {
-                                Circle()
+                                Rectangle()
                                     .fill(choice.color)
                                     .frame(width: Self.swatchSide, height: Self.swatchSide)
                                     .overlay {
                                         if choice.rawValue == colorName {
                                             Image(systemName: "checkmark")
                                                 .font(.caption.bold())
-                                                .foregroundStyle(.white)
+                                                .foregroundStyle(Theme.ink)
                                         }
                                     }
                             }
@@ -66,8 +66,10 @@ struct CategoryEditor: View {
                             .frame(maxWidth: .infinity)
                         }
                     }
+                } header: {
+                    SectionLabel(title: "Colour")
                 }
-                Section("Symbol") {
+                Section {
                     LazyVGrid(columns: Self.symbolColumns, spacing: 12) {
                         ForEach(Self.symbols, id: \.self) { choice in
                             Button {
@@ -75,16 +77,19 @@ struct CategoryEditor: View {
                             } label: {
                                 Image(systemName: choice)
                                     .frame(width: 40, height: 40)
-                                    .foregroundStyle(choice == symbol ? Color.white : Color.primary)
-                                    .background(choice == symbol ? tint : Color.clear, in: Circle())
+                                    .foregroundStyle(Theme.ink)
+                                    .background(choice == symbol ? tint : Color.clear)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(choice)
                         }
                     }
                     .padding(.vertical, 4)
+                } header: {
+                    SectionLabel(title: "Symbol")
                 }
             }
+            .formOnPaper()
             .navigationTitle(category == nil ? "New category" : "Category")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -104,7 +109,7 @@ struct CategoryEditor: View {
     }
 
     private var tint: Color {
-        CategoryColor(rawValue: colorName)?.color ?? .gray
+        CategoryColor(rawValue: colorName)?.color ?? Theme.mist
     }
 
     private func save() {

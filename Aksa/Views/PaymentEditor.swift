@@ -1,8 +1,9 @@
 import SwiftData
 import SwiftUI
 
-/// Adds a payment by hand, or fixes one. Choosing a category here teaches Aksa where that merchant
-/// belongs.
+/// Adds a payment by hand from an amount, a category and, if wanted, a comment. Editing one also
+/// shows its date, and its merchant when it has one: choosing a category then teaches Aksa where
+/// that merchant belongs.
 struct PaymentEditor: View {
     /// Nil adds a new payment.
     let payment: Payment?
@@ -10,17 +11,21 @@ struct PaymentEditor: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \SpendingCategory.sortOrder) private var categories: [SpendingCategory]
+    @AppStorage(Preferences.currencyKey) private var currencyCode = Preferences.defaultCurrency
+    @FocusState private var amountFocused: Bool
 
     @State private var merchant: String
     @State private var amountText: String
     @State private var date: Date
     @State private var category: SpendingCategory?
     @State private var note: String
-    /// The user picked the category themselves, so it is theirs to keep and to learn from.
+    /// The user picked the category themselves, so Aksa learns from it.
     @State private var categoryChosen = false
     @State private var othersToMove: [Payment] = []
     @State private var askingAboutOthers = false
     @State private var failure: String?
+
+    private static let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
     init(payment: Payment?) {
         self.payment = payment
@@ -32,55 +37,102 @@ struct PaymentEditor: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Merchant", text: $merchant)
-                        .textInputAutocapitalization(.words)
-                    TextField("Amount", text: $amountText)
-                        .keyboardType(.decimalPad)
-                    DatePicker("Date", selection: $date)
-                }
-                Section {
-                    Picker("Category", selection: chosenCategory) {
-                        Text("Uncategorized").tag(SpendingCategory?.none)
-                        ForEach(categories) { category in
-                            Label(category.name, systemImage: category.symbol).tag(SpendingCategory?.some(category))
-                        }
-                    }
-                } footer: {
-                    Text("Aksa remembers the category you choose for this merchant.")
-                }
-                Section {
-                    TextField("Note", text: $note, axis: .vertical)
-                }
-            }
-            .navigationTitle(payment == nil ? "New payment" : "Payment")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                HStack {
+                    Tag(text: payment == nil ? "New payment" : "Payment")
+                    Spacer()
                     Button("Cancel") { dismiss() }
+                        .font(Theme.grotesk(16))
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
-                        .disabled(amount == nil)
+                amountField
+                if let payment, !payment.merchant.isEmpty {
+                    field("Merchant") {
+                        TextField("Merchant", text: $merchant)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionLabel(title: "Category")
+                    categoryGrid
+                }
+                field("Comment, optional") {
+                    TextField("", text: $note, axis: .vertical)
+                        .accessibilityLabel("Comment, optional")
+                }
+                if payment != nil {
+                    field("Date") {
+                        DatePicker("Date", selection: $date)
+                            .labelsHidden()
+                    }
                 }
             }
-            .onChange(of: merchant) {
-                suggestCategory()
+            .padding(Theme.margin)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button(payment == nil ? "Add payment" : "Save", action: save)
+                .buttonStyle(BlockButtonStyle())
+                .disabled(!canSave)
+        }
+        .background(Theme.paper)
+        .foregroundStyle(Theme.ink)
+        .font(Theme.text())
+        .tint(Theme.ink)
+        .onAppear {
+            if payment == nil { amountFocused = true }
+        }
+        .confirmationDialog(othersQuestion, isPresented: $askingAboutOthers, titleVisibility: .visible) {
+            Button("Move them") {
+                moveOthers()
+                dismiss()
             }
-            .confirmationDialog(othersQuestion, isPresented: $askingAboutOthers, titleVisibility: .visible) {
-                Button("Move them") {
-                    moveOthers()
-                    dismiss()
+            Button("Leave them", role: .cancel) { dismiss() }
+        }
+        .alert("Could not save", isPresented: .constant(failure != nil)) {
+            Button("OK") { failure = nil }
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+
+    private var amountField: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            TextField("0", text: $amountText)
+                .keyboardType(.decimalPad)
+                .focused($amountFocused)
+                .headline(72)
+                .accessibilityLabel("Amount")
+            Text(currencyCode)
+                .font(Theme.mono(14))
+        }
+        .padding(16)
+        .background(Theme.pink)
+        .overlay { CropMarks().stroke(Theme.ink, lineWidth: Theme.hairline).padding(6) }
+    }
+
+    private var categoryGrid: some View {
+        LazyVGrid(columns: Self.columns, spacing: 8) {
+            ForEach(categories) { choice in
+                Button {
+                    category = choice
+                    categoryChosen = true
+                    amountFocused = false
+                } label: {
+                    CategoryChoice(category: choice, isChosen: choice === category)
                 }
-                Button("Leave them", role: .cancel) { dismiss() }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(choice === category ? .isSelected : [])
             }
-            .alert("Could not save", isPresented: .constant(failure != nil)) {
-                Button("OK") { failure = nil }
-            } message: {
-                Text(failure ?? "")
-            }
+        }
+    }
+
+    private func field(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(Theme.mono())
+                .foregroundStyle(Theme.quiet)
+            content()
+            Rectangle().fill(Theme.ink).frame(height: Theme.hairline)
         }
     }
 
@@ -88,13 +140,9 @@ struct PaymentEditor: View {
         AmountParser.parse(amountText)
     }
 
-    private var chosenCategory: Binding<SpendingCategory?> {
-        Binding {
-            category
-        } set: { picked in
-            category = picked
-            categoryChosen = true
-        }
+    private var canSave: Bool {
+        guard let amount, amount > 0 else { return false }
+        return payment != nil || category != nil
     }
 
     private var othersQuestion: String {
@@ -106,12 +154,6 @@ struct PaymentEditor: View {
         payment.needsReview ? "" : "\(payment.amount)"
     }
 
-    /// While a new payment's merchant is typed, shows the category Aksa would give it.
-    private func suggestCategory() {
-        guard payment == nil, !categoryChosen else { return }
-        category = try? CategoryBook(context: modelContext).category(for: merchant)
-    }
-
     private func save() {
         guard let amount else { return }
         let saved = payment ?? Payment(amount: amount, merchant: "", source: .manual)
@@ -120,7 +162,7 @@ struct PaymentEditor: View {
         saved.amount = amount
         saved.date = date
         saved.category = category
-        saved.note = note
+        saved.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         saved.needsReview = false
 
         do {
@@ -146,5 +188,26 @@ struct PaymentEditor: View {
         for other in othersToMove {
             other.category = category
         }
+    }
+}
+
+private struct CategoryChoice: View {
+    let category: SpendingCategory
+    let isChosen: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            CategoryBadge(category: category)
+            Text(category.name)
+                .font(Theme.grotesk(15))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+        }
+        .padding(6)
+        .foregroundStyle(isChosen ? Theme.paper : Theme.ink)
+        .background(isChosen ? Theme.ink : Theme.paper)
+        .border(Theme.ink, width: Theme.hairline)
+        .contentShape(Rectangle())
     }
 }

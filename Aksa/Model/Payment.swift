@@ -7,6 +7,7 @@ final class Payment {
     enum Source: String, Codable {
         case automatic
         case manual
+        case subscription
     }
 
     var date: Date

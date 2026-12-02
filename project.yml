@@ -20,12 +20,21 @@ targets:
   Aksa:
     type: application
     platform: iOS
+    # The keys the build settings cannot set: the bundled font, and the one, light appearance.
+    info:
+      path: Aksa/Info.plist
+      properties:
+        UIAppFonts: [JetBrainsMono-Regular.ttf]
+        UIUserInterfaceStyle: Light
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     sources:
       - path: Aksa
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.baqsylabs.aksa
         TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Aksa
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

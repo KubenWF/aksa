@@ -9,47 +9,59 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var edited: SpendingCategory?
     @State private var addingCategory = false
+    @State private var editMode = EditMode.inactive
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Picker("Currency", selection: $currencyCode) {
-                        ForEach(Locale.commonISOCurrencyCodes, id: \.self) { code in
-                            Text(Self.currencyName(code)).tag(code)
-                        }
+            VStack(spacing: 0) {
+                ScreenHeader(title: "Settings") {
+                    Button { editMode = isEditing ? .inactive : .active } label: {
+                        Text(isEditing ? "Done" : "Edit").underlinedLink()
                     }
-                    .pickerStyle(.navigationLink)
-                    LabeledContent("Monthly budget") {
-                        TextField("None", text: $budgetText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                    }
-                } footer: {
-                    Text("The budget is for everything you spend in a month. Categories can have their own below.")
+                    .buttonStyle(.plain)
                 }
+                Form {
+                    Section {
+                        Picker("Currency", selection: $currencyCode) {
+                            ForEach(Locale.commonISOCurrencyCodes, id: \.self) { code in
+                                Text(Self.currencyName(code)).tag(code)
+                            }
+                        }
+                        .pickerStyle(.navigationLink)
+                        LabeledContent("Monthly budget") {
+                            TextField("None", text: $budgetText)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                        }
+                    } footer: {
+                        Footnote("The budget is for everything you spend in a month. Categories can have their own below.")
+                    }
 
-                Section {
-                    ForEach(categories) { category in
-                        Button {
-                            edited = category
-                        } label: {
-                            CategorySettingsRow(category: category)
+                    Section {
+                        ForEach(categories) { category in
+                            Button {
+                                edited = category
+                            } label: {
+                                CategorySettingsRow(category: category)
+                            }
+                            .tint(.primary)
                         }
-                        .tint(.primary)
+                        .onMove(perform: move)
+                        .onDelete(perform: delete)
+                        Button("Add category", systemImage: "plus") { addingCategory = true }
+                    } header: {
+                        SectionLabel(title: "Categories")
+                    } footer: {
+                        Footnote("Deleting a category leaves its payments uncategorized.")
                     }
-                    .onMove(perform: move)
-                    .onDelete(perform: delete)
-                    Button("Add category", systemImage: "plus") { addingCategory = true }
-                } header: {
-                    Text("Categories")
-                } footer: {
-                    Text("Deleting a category leaves its payments uncategorized.")
                 }
+                .formOnPaper()
+                .scrollDismissesKeyboard(.immediately)
+                .environment(\.editMode, $editMode)
             }
-            .navigationTitle("Settings")
-            .scrollDismissesKeyboard(.immediately)
-            .toolbar { EditButton() }
+            .background(Theme.paper)
+            .foregroundStyle(Theme.ink)
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $edited) { category in
                 CategoryEditor(category: category, nextSortOrder: nextSortOrder)
             }
@@ -58,6 +70,8 @@ struct SettingsView: View {
             }
         }
     }
+
+    private var isEditing: Bool { editMode == .active }
 
     private var nextSortOrder: Int {
         (categories.map(\.sortOrder).max() ?? -1) + 1
@@ -90,10 +104,12 @@ private struct CategorySettingsRow: View {
         HStack(spacing: 12) {
             CategoryBadge(category: category)
             Text(category.name)
+                .font(Theme.grotesk(16))
             Spacer()
             if let budget = category.monthlyBudget {
                 MoneyText(budget)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.mono(14))
+                    .foregroundStyle(Theme.quiet)
             }
         }
         .contentShape(Rectangle())
