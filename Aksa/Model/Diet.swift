@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// Something eaten. Calories and protein are there only when the user knew them.
+/// Something eaten. Its weight, calories and protein are there only when the user knew them.
 @Model
 final class FoodEntry {
     var date: Date
@@ -9,6 +9,8 @@ final class FoodEntry {
     var calories: Int?
     /// In grams.
     var protein: Decimal?
+    /// How much was eaten, in grams.
+    var grams: Decimal? = nil
 
     init(date: Date, name: String, calories: Int?, protein: Decimal?) {
         self.date = date
@@ -18,7 +20,7 @@ final class FoodEntry {
     }
 
     var line: FoodLine {
-        FoodLine(date: date, name: name, calories: calories, protein: protein)
+        FoodLine(date: date, name: name, calories: calories, protein: protein, grams: grams)
     }
 }
 

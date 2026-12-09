@@ -31,6 +31,22 @@ struct TrainingBook {
         return session
     }
 
+    /// The session of a training planned in the calendar: the one started from that event, or one
+    /// started now on the event's day and tied to it.
+    func session(for event: CalendarEvent, training: Training) throws -> TrainingSession {
+        if let linked = try linkedSession(eventID: event.id) { return linked }
+        let session = try start(training, now: event.start)
+        if session.calendarEventID == nil {
+            session.calendarEventID = event.id
+            try context.save()
+        }
+        return session
+    }
+
+    func linkedSession(eventID: String) throws -> TrainingSession? {
+        try context.fetch(FetchDescriptor<TrainingSession>(predicate: #Predicate { $0.calendarEventID == eventID })).first
+    }
+
     func doneExercises() throws -> [DoneExercise] {
         try context.fetch(FetchDescriptor<SessionExercise>(predicate: #Predicate { $0.isDone })).compactMap { exercise in
             guard let date = exercise.session?.date else { return nil }

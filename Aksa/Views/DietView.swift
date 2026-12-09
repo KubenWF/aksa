@@ -142,6 +142,10 @@ private struct FoodRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
+                if let grams = food.grams {
+                    Text("\(NumberText.of(grams)) g")
+                        .font(Theme.mono(14))
+                }
                 if let calories = food.calories {
                     Text("\(calories) kcal")
                         .font(Theme.mono(14))

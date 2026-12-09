@@ -13,6 +13,7 @@ struct FoodEditor: View {
     @FocusState private var nameFocused: Bool
 
     @State private var name: String
+    @State private var gramsText: String
     @State private var caloriesText: String
     @State private var proteinText: String
     @State private var date: Date
@@ -24,6 +25,7 @@ struct FoodEditor: View {
         self.food = food
         self.day = day
         _name = State(initialValue: food?.name ?? "")
+        _gramsText = State(initialValue: NumberText.of(food?.grams))
         _caloriesText = State(initialValue: NumberText.of(food?.calories))
         _proteinText = State(initialValue: NumberText.of(food?.protein))
         _date = State(initialValue: food?.date ?? .now)
@@ -39,18 +41,24 @@ struct FoodEditor: View {
                     .padding(16)
                     .background(Theme.pink)
                     .overlay { CropMarks().stroke(Theme.ink, lineWidth: Theme.hairline).padding(6) }
-                HStack(spacing: 20) {
-                    LabeledLine(title: "Calories, optional") {
+                HStack(spacing: 16) {
+                    LabeledLine(title: "Grams") {
+                        TextField("0", text: $gramsText)
+                            .keyboardType(.decimalPad)
+                            .accessibilityLabel("Grams eaten, optional")
+                    }
+                    LabeledLine(title: "Calories") {
                         TextField("0", text: $caloriesText)
                             .keyboardType(.numberPad)
                             .accessibilityLabel("Calories, optional")
                     }
-                    LabeledLine(title: "Protein g, optional") {
+                    LabeledLine(title: "Protein g") {
                         TextField("0", text: $proteinText)
                             .keyboardType(.decimalPad)
                             .accessibilityLabel("Protein in grams, optional")
                     }
                 }
+                Footnote("All optional. Just the grams is fine.")
                 if food != nil {
                     LabeledLine(title: "Time") {
                         DatePicker("Time", selection: $date)
@@ -101,6 +109,7 @@ struct FoodEditor: View {
 
     private func use(_ suggestion: FoodLine) {
         name = suggestion.name
+        gramsText = NumberText.of(suggestion.grams)
         caloriesText = NumberText.of(suggestion.calories)
         proteinText = NumberText.of(suggestion.protein)
         nameFocused = false
@@ -109,13 +118,17 @@ struct FoodEditor: View {
     private func save() {
         let calories = NumberText.whole(caloriesText)
         let protein = AmountParser.parse(proteinText)
+        let grams = AmountParser.parse(gramsText)
         if let food {
             food.name = trimmedName
             food.calories = calories
             food.protein = protein
+            food.grams = grams
             food.date = date
         } else {
-            modelContext.insert(FoodEntry(date: timeOnDay, name: trimmedName, calories: calories, protein: protein))
+            let added = FoodEntry(date: timeOnDay, name: trimmedName, calories: calories, protein: protein)
+            added.grams = grams
+            modelContext.insert(added)
         }
         do {
             try modelContext.save()
@@ -143,11 +156,9 @@ private struct SuggestionRow: View {
             Text(food.name)
                 .font(Theme.grotesk(16))
             Spacer()
-            if let calories = food.calories {
-                Text("\(calories) kcal")
-                    .font(Theme.mono())
-                    .foregroundStyle(Theme.quiet)
-            }
+            Text(food.amounts)
+                .font(Theme.mono())
+                .foregroundStyle(Theme.quiet)
         }
         .padding(.vertical, 12)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.mist).frame(height: Theme.hairline) }

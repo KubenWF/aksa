@@ -34,6 +34,38 @@ struct TrainingTests {
         return training
     }
 
+    func event(_ id: String, at start: Date) -> CalendarEvent {
+        CalendarEvent(
+            id: id, calendarID: "primary", title: "Legs", start: start, end: start.addingTimeInterval(3600),
+            isAllDay: false, location: "", colorHex: nil, kind: .training, trainingName: "Legs"
+        )
+    }
+
+    @Test func startsAPlannedTrainingOnItsEventsDay() throws {
+        let legs = plan("Legs", [("Squat", 100, 5)])
+        let session = try book.session(for: event("e1", at: later(days: 2)), training: legs)
+        #expect(session.date == later(days: 2))
+        #expect(session.calendarEventID == "e1")
+        #expect(session.orderedExercises.map(\.name) == ["Squat"])
+    }
+
+    @Test func opensTheSameSessionFromItsEventAgain() throws {
+        let legs = plan("Legs", [("Squat", 100, 5)])
+        let first = try book.session(for: event("e1", at: later(days: 2)), training: legs)
+        first.orderedExercises[0].isDone = true
+        let again = try book.session(for: event("e1", at: later(days: 2)), training: legs)
+        #expect(again === first)
+        #expect(try context.fetchCount(FetchDescriptor<TrainingSession>()) == 1)
+    }
+
+    @Test func tiesAnEventToTheSessionAlreadyStartedThatDay() throws {
+        let legs = plan("Legs", [("Squat", 100, 5)])
+        let started = try book.start(legs, now: later(days: 2))
+        let fromEvent = try book.session(for: event("e1", at: later(days: 2).addingTimeInterval(600)), training: legs)
+        #expect(fromEvent === started)
+        #expect(started.calendarEventID == "e1")
+    }
+
     @Test func startsFromThePlanTheFirstTime() throws {
         let session = try book.start(plan("1st", [("Pull Up", 75, 8), ("Push Ups", nil, 20)]), now: day)
         #expect(session.orderedExercises.map(\.name) == ["Pull Up", "Push Ups"])
@@ -86,5 +118,26 @@ struct TrainingTests {
             DoneExercise(date: day, name: "Push Ups", weight: nil, reps: 20),
         ]
         #expect(ExerciseHistory.records(of: "Pull Up", in: done).map(\.weight) == [75, 80])
+    }
+
+    @Test func bestTakesTheHeaviestWeightAndTheMostRepsApart() {
+        let done = [
+            DoneExercise(date: day, name: "Pull Up", weight: 80, reps: 6),
+            DoneExercise(date: later(days: 3), name: "pull up", weight: 70, reps: 12),
+            DoneExercise(date: later(days: 5), name: "Pull Up", weight: nil, reps: nil),
+            DoneExercise(date: day, name: "Push Ups", weight: nil, reps: 40),
+        ]
+        #expect(ExerciseHistory.best(of: "Pull Up", in: done) == ExerciseHistory.Best(weight: 80, reps: 12))
+        #expect(ExerciseHistory.best(of: "Push Ups", in: done) == ExerciseHistory.Best(weight: nil, reps: 40))
+        #expect(ExerciseHistory.best(of: "Squat", in: done).isEmpty)
+    }
+
+    @Test func aNewBestBeatsEitherNumber() {
+        let best = ExerciseHistory.Best(weight: 80, reps: 12)
+        #expect(best.isBeaten(weight: Decimal(string: "82.5"), reps: 5))
+        #expect(best.isBeaten(weight: 60, reps: 13))
+        #expect(!best.isBeaten(weight: 80, reps: 12))
+        #expect(!best.isBeaten(weight: nil, reps: nil))
+        #expect(best.including(weight: Decimal(string: "82.5"), reps: 5) == ExerciseHistory.Best(weight: Decimal(string: "82.5"), reps: 12))
     }
 }

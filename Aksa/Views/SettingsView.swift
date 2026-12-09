@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.budgetKey) private var budgetText = ""
     @Query(sort: \SpendingCategory.sortOrder) private var categories: [SpendingCategory]
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
     @State private var edited: SpendingCategory?
     @State private var addingCategory = false
     @State private var editMode = EditMode.inactive
@@ -15,12 +16,19 @@ struct SettingsView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 ScreenHeader(title: "Settings") {
-                    Button { editMode = isEditing ? .inactive : .active } label: {
-                        Text(isEditing ? "Done" : "Edit").underlinedLink()
+                    HStack(spacing: 20) {
+                        Button { editMode = isEditing ? .inactive : .active } label: {
+                            Text(isEditing ? "Done" : "Edit").underlinedLink()
+                        }
+                        Button { dismiss() } label: {
+                            Text("Close").underlinedLink()
+                        }
                     }
                     .buttonStyle(.plain)
                 }
                 Form {
+                    GoogleSection()
+
                     Section {
                         Picker("Currency", selection: $currencyCode) {
                             ForEach(Locale.commonISOCurrencyCodes, id: \.self) { code in
@@ -121,5 +129,35 @@ private struct CategorySettingsRow: View {
             }
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// Who is signed in to Google, and the way in or out.
+private struct GoogleSection: View {
+    @Environment(GoogleAccount.self) private var google
+    @State private var signingOut = false
+
+    var body: some View {
+        Section {
+            if google.isSignedIn {
+                LabeledContent("Signed in", value: google.email ?? "Google account")
+                Button("Sign out", role: .destructive) {
+                    signingOut = true
+                    Task {
+                        await google.signOut()
+                        signingOut = false
+                    }
+                }
+                .disabled(signingOut)
+            } else {
+                GoogleSignInButton()
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Theme.paper)
+            }
+        } header: {
+            SectionLabel(title: "Google")
+        } footer: {
+            Footnote("Aksa reads and adds events in your Google Calendar. The login stays on this phone.")
+        }
     }
 }

@@ -24,6 +24,25 @@ struct FoodTests {
         #expect(totals.protein == 30.5)
     }
 
+    @Test func totalsTheGramsToo() {
+        var oats = Self.food("Oats", day: 2)
+        oats.grams = 80
+        var chicken = Self.food("Chicken", 300, 45, day: 2)
+        chicken.grams = 200
+        let totals = DayTotals([oats, chicken], on: oats.date, calendar: Self.calendar)
+        #expect(totals.grams == 280)
+        #expect(!totals.isEmpty)
+        #expect(totals.summary == "300 kcal · 45 g protein · 280 g")
+    }
+
+    @Test func showsOnlyTheAmountsKnown() {
+        var oats = Self.food("Oats", day: 2)
+        oats.grams = 80
+        #expect(oats.amounts == "80 g")
+        #expect(Self.food("Coffee", day: 2).amounts.isEmpty)
+        #expect(DayTotals([Self.food("Coffee", day: 2)], on: oats.date, calendar: Self.calendar).isEmpty)
+    }
+
     @Test func suggestsMostEatenFirstWithTheLatestNumbers() {
         let foods = [
             Self.food("Oats", 300, 10, day: 1), Self.food("oats ", 350, 12, day: 3), Self.food("Eggs", 200, 18, day: 4),

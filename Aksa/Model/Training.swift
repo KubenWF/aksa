@@ -46,6 +46,8 @@ final class PlannedExercise {
 final class TrainingSession {
     var date: Date
     var trainingName: String
+    /// The Google Calendar event this session was planned as, if any.
+    var calendarEventID: String? = nil
 
     @Relationship(deleteRule: .cascade, inverse: \SessionExercise.session)
     var exercises: [SessionExercise] = []
