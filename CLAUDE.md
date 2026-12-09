@@ -2,7 +2,7 @@
 
 A personal life app for one iPhone (money, gym trainings, diet): SwiftUI, SwiftData, App Intents, iOS 17, no third-party libraries, no server. Not for the App Store; installed from the Mac on a free Apple ID.
 
-- Apple Pay history cannot be read by an app. Payments arrive through the Shortcuts "Transaction" automation, which runs `LogPaymentIntent` (`Aksa/Intents/`). Its parameter names and types are what the user's automation is wired to: changing them breaks the automation until they set it up again.
+- Apple Pay history cannot be read by an app. Payments arrive through the Shortcuts "Transaction" automation, which runs `LogPaymentIntent` (`Aksa/Intents/`). Its parameter names and types are what the user's automation is wired to: changing them breaks the automation until they set it up again. Keep every parameter optional: with Run Immediately, a missing required value makes Shortcuts skip the action silently, losing the payment.
 - `Aksa.xcodeproj` is generated: change `project.yml`, then run `xcodegen`.
 - The look is in `Aksa/Views/Theme.swift`: near-black, near-white and pink, Helvetica Neue and JetBrains Mono, square corners, always light. Only fonts with an open licence go in the repo, which is public, as is everything else here: no team or device IDs, no real payments or subscriptions.
 - A subscription becomes a `Payment` when its date comes (`SubscriptionBook`), so past payments keep their price.

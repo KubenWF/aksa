@@ -8,12 +8,14 @@ struct LogPaymentIntent: AppIntent {
     static let description = IntentDescription("Saves a payment in Aksa.")
     static let openAppWhenRun = false
 
+    /// Optional, as are the others: with Run Immediately, Shortcuts cannot ask for a missing
+    /// required value and silently skips the action, so the payment would be lost.
     @Parameter(title: "Merchant")
-    var merchant: String
+    var merchant: String?
 
     /// Text, not a number: Shortcuts passes the transaction's amount with its currency sign.
     @Parameter(title: "Amount")
-    var amount: String
+    var amount: String?
 
     @Parameter(title: "Card")
     var card: String?
@@ -26,19 +28,7 @@ struct LogPaymentIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        let parsed = AmountParser.parse(amount)
-        let payment = Payment(
-            amount: parsed ?? 0,
-            merchant: merchant.trimmingCharacters(in: .whitespacesAndNewlines),
-            cardName: card ?? "",
-            source: .automatic,
-            needsReview: parsed == nil,
-            rawAmount: amount
-        )
-        let context = Store.container.mainContext
-        context.insert(payment)
-        payment.category = try CategoryBook(context: context).category(for: payment.merchant)
-        try context.save()
+        try PaymentCapture(context: Store.container.mainContext).save(merchant: merchant, amount: amount, card: card)
         return .result()
     }
 }

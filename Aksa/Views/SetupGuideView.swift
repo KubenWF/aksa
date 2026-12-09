@@ -3,13 +3,12 @@ import SwiftUI
 /// How to make the Shortcuts automation that sends Apple Pay payments to Aksa.
 struct SetupGuideView: View {
     private static let steps = [
-        "Open the Shortcuts app and tap Automation at the bottom.",
-        "Tap + (or New Automation) and choose Transaction. Some iOS versions call it Wallet.",
-        "Choose your cards, then Run Immediately, then Next.",
-        "Choose New Blank Automation and add the action Log Payment from Aksa.",
-        "Tap Merchant, choose Shortcut Input, then tap it again and pick Merchant.",
-        "Do the same for Amount, picking Amount, and for Card, picking Card or Pass.",
-        "Pay once with Apple Pay and look in Payments.",
+        "In Shortcuts, make a shortcut that starts When Any Card is tapped, with Automation on and Notify off. Before iOS 27: Automation, +, Transaction (or Wallet), Run Immediately.",
+        "Add the action Log Payment from Aksa. If an older one is there, delete it and add it again.",
+        "Tap Amount without typing, tap Select Variable, then Shortcut Input. Tap the new bubble and pick Amount.",
+        "Do the same for Merchant, picking Merchant. Leave Card empty.",
+        "Tapping a bubble must open a list. If the keyboard opens, it holds typed text: delete it and repeat.",
+        "Pay in a shop with Apple Pay and look in Payments. Running the shortcut by hand sends no payment.",
     ]
 
     var body: some View {
