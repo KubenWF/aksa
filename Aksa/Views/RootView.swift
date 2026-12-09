@@ -3,10 +3,10 @@ import SwiftUI
 
 struct RootView: View {
     enum Area: String, CaseIterable {
+        case calendar = "Calendar"
         case money = "Money"
         case training = "Training"
         case diet = "Diet"
-        case settings = "Settings"
     }
 
     private enum Adding: String, Identifiable {
@@ -14,8 +14,12 @@ struct RootView: View {
         var id: String { rawValue }
     }
 
-    @State private var area = Area.money
+    @State private var area = Area.calendar
     @State private var adding: Adding?
+    @State private var showingSettings = false
+    @State private var addingEvent = false
+    /// Any moment of the day Calendar shows.
+    @State private var calendarDay = Date.now
     @State private var trainingPath: [TrainingSession] = []
     /// Any moment of the day Diet shows. A food added with + belongs to it.
     @State private var dietDay = Date.now
@@ -34,7 +38,7 @@ struct RootView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !typing {
-                MenuBar(area: $area, addLabel: addLabel, add: add)
+                MenuBar(area: $area, addLabel: addLabel, add: add, openSettings: { showingSettings = true })
             }
         }
         .background(Theme.paper)
@@ -45,6 +49,9 @@ struct RootView: View {
             case .training: TrainingPicker { trainingPath = [$0] }
             case .food: FoodEditor(food: nil, day: dietDay)
             }
+        }
+        .sheet(isPresented: $showingSettings) {
+            SettingsView()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             typing = true
@@ -63,16 +70,17 @@ struct RootView: View {
     @ViewBuilder
     private func content(of area: Area) -> some View {
         switch area {
-        case .money: MoneyView(openSettings: { self.area = .settings })
+        case .calendar: CalendarView(day: $calendarDay, adding: $addingEvent)
+        case .money: MoneyView(openSettings: { showingSettings = true })
         case .training: TrainingView(path: $trainingPath)
         case .diet: DietView(day: $dietDay)
-        case .settings: SettingsView()
         }
     }
 
     private var addLabel: String {
         switch area {
-        case .money, .settings: "Add payment"
+        case .calendar: "Add event"
+        case .money: "Add payment"
         case .training: "Start training"
         case .diet: "Add food"
         }
@@ -80,7 +88,8 @@ struct RootView: View {
 
     private func add() {
         switch area {
-        case .money, .settings: adding = .payment
+        case .calendar: addingEvent = true
+        case .money: adding = .payment
         case .training: adding = .training
         case .diet: adding = .food
         }
@@ -88,7 +97,10 @@ struct RootView: View {
 
     /// A food added after midnight must not land on the day before, left on screen.
     private func showTodayOnANewDay() {
-        if !Calendar.current.isDateInToday(lastActive) { dietDay = .now }
+        if !Calendar.current.isDateInToday(lastActive) {
+            dietDay = .now
+            calendarDay = .now
+        }
         lastActive = .now
     }
 
@@ -102,17 +114,28 @@ struct RootView: View {
     }
 }
 
-/// The four areas by name, and the button that adds whatever fits the area shown.
+/// The four areas by name, the way to Settings, and the button that adds whatever fits the area
+/// shown.
 private struct MenuBar: View {
     @Binding var area: RootView.Area
     let addLabel: String
     let add: () -> Void
+    let openSettings: () -> Void
 
     private static let height: CGFloat = 52
 
     var body: some View {
         HStack(spacing: 0) {
             BlockPicker(selection: $area, choices: RootView.Area.allCases, height: Self.height)
+            Button(action: openSettings) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 44, height: Self.height)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Settings")
             Button(action: add) {
                 Image(systemName: "plus")
                     .font(.system(size: 20, weight: .medium))

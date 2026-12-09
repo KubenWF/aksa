@@ -13,6 +13,7 @@ struct Backup {
         var sessions = 0
         var foods = 0
         var weights = 0
+        var notes = 0
     }
 
     enum Failure: LocalizedError, Equatable {
@@ -31,6 +32,7 @@ struct Backup {
         case type, date, amount, name, category, comment, card, source, cycle, anchor, active
         case symbol, colour, keywords, order, needsReview, rawAmount
         case parent, weight, reps, done, calories, protein
+        case event, todo, grams
 
         /// The columns of the first backups, which every backup has.
         static let required: [Column] = [.type, .date, .amount, .name]
@@ -39,6 +41,7 @@ struct Backup {
     private enum RowType: String {
         case setting, category, rule, subscription, payment
         case training, plannedExercise, session, sessionExercise, food, bodyWeight
+        case note, noteBlock
     }
 
     private typealias Row = [Column: String]
@@ -52,7 +55,7 @@ struct Backup {
 
     func export() throws -> String {
         let money = try settingRows() + categoryRows() + ruleRows() + subscriptionRows() + paymentRows()
-        let rows = try money + trainingRows() + sessionRows() + dietRows()
+        let rows = try money + trainingRows() + sessionRows() + dietRows() + noteRows()
         let table = [Column.allCases.map(\.rawValue)] + rows.map { row in
             Column.allCases.map { row[$0] ?? "" }
         }
@@ -154,7 +157,10 @@ struct Backup {
                     .order: String(exercise.sortOrder),
                 ]
             }
-            let row: Row = [.type: RowType.session.rawValue, .date: date, .name: session.trainingName]
+            let row: Row = [
+                .type: RowType.session.rawValue, .date: date, .name: session.trainingName,
+                .event: session.calendarEventID ?? "",
+            ]
             return [row] + exercises
         }
     }
@@ -166,6 +172,7 @@ struct Backup {
                 .date: food.date.formatted(Self.dateStyle),
                 .name: food.name,
                 .calories: Self.text(food.calories),
+                .grams: Self.text(food.grams),
                 .protein: Self.text(food.protein),
             ]
         }
@@ -177,6 +184,25 @@ struct Backup {
             ]
         }
         return foods + weights
+    }
+
+    private func noteRows() throws -> [Row] {
+        try context.fetch(FetchDescriptor<EventNote>(sortBy: [SortDescriptor(\.date)])).flatMap { note in
+            let date = note.date.formatted(Self.dateStyle)
+            let blocks: [Row] = note.orderedBlocks.map { block in
+                [
+                    .type: RowType.noteBlock.rawValue,
+                    .date: date,
+                    .event: note.eventID,
+                    .comment: block.text,
+                    .todo: String(block.isTodo),
+                    .done: String(block.isDone),
+                    .order: String(block.sortOrder),
+                ]
+            }
+            let row: Row = [.type: RowType.note.rawValue, .date: date, .name: note.title, .event: note.eventID]
+            return [row] + blocks
+        }
     }
 
     private static func text(_ number: Decimal?) -> String {
@@ -200,6 +226,7 @@ struct Backup {
             var restored = try apply(rows)
             try applyTrainings(rows, &restored)
             try applyDiet(rows, &restored)
+            try applyNotes(rows, &restored)
             try context.save()
             applySettings(rows)
             return restored
@@ -254,7 +281,8 @@ struct Backup {
             guard let type = RowType(rawValue: row[.type] ?? "") else { throw Failure.unreadableRow(number) }
             let category = categories[row[.category] ?? ""]
             switch type {
-            case .setting, .category, .training, .plannedExercise, .session, .sessionExercise, .food, .bodyWeight:
+            case .setting, .category, .training, .plannedExercise, .session, .sessionExercise, .food, .bodyWeight,
+                 .note, .noteBlock:
                 break
             case .rule:
                 let key = row[.name] ?? ""
@@ -319,6 +347,7 @@ struct Backup {
                     continue
                 }
                 let session = TrainingSession(date: date, trainingName: name)
+                session.calendarEventID = row[.event].flatMap { $0.isEmpty ? nil : $0 }
                 context.insert(session)
                 sessions.updateValue(session, forKey: key)
                 restored.sessions += 1
@@ -350,9 +379,11 @@ struct Backup {
                 guard let date = Self.date(row[.date]), let name = row[.name], !name.isEmpty
                 else { throw Failure.unreadableRow(number) }
                 guard !knownFoods.contains(DatedName(date: date, name: name)) else { continue }
-                context.insert(FoodEntry(
+                let food = FoodEntry(
                     date: date, name: name, calories: Int(row[.calories] ?? ""), protein: Self.decimal(row[.protein])
-                ))
+                )
+                food.grams = Self.decimal(row[.grams])
+                context.insert(food)
                 restored.foods += 1
             case .bodyWeight:
                 guard let date = Self.date(row[.date]), let kilograms = Self.decimal(row[.weight])
@@ -360,6 +391,38 @@ struct Backup {
                 guard !knownWeights.contains(DatedName(date: date, name: "")) else { continue }
                 context.insert(BodyWeight(date: date, kilograms: kilograms))
                 restored.weights += 1
+            default:
+                break
+            }
+        }
+    }
+
+    private func applyNotes(_ rows: [(number: Int, row: Row)], _ restored: inout Restored) throws {
+        let knownNotes = Set(try context.fetch(FetchDescriptor<EventNote>()).map(\.eventID))
+        // Only new notes take lines; a nil stands for one that was already here.
+        var notes: [String: EventNote?] = [:]
+
+        for (number, row) in rows {
+            let eventID = row[.event] ?? ""
+            switch RowType(rawValue: row[.type] ?? "") {
+            case .note:
+                guard !eventID.isEmpty, let date = Self.date(row[.date]) else { throw Failure.unreadableRow(number) }
+                guard !knownNotes.contains(eventID) else {
+                    notes.updateValue(nil, forKey: eventID)
+                    continue
+                }
+                let note = EventNote(eventID: eventID, title: row[.name] ?? "", date: date)
+                context.insert(note)
+                notes.updateValue(note, forKey: eventID)
+                restored.notes += 1
+            case .noteBlock:
+                guard let isTodo = Bool(row[.todo] ?? ""), let isDone = Bool(row[.done] ?? ""),
+                      let order = Int(row[.order] ?? ""), let parent = notes[eventID]
+                else { throw Failure.unreadableRow(number) }
+                guard let note = parent else { continue }
+                let block = NoteBlock(text: row[.comment] ?? "", isTodo: isTodo, isDone: isDone, sortOrder: order)
+                context.insert(block)
+                block.note = note
             default:
                 break
             }

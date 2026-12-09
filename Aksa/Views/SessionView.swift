@@ -1,10 +1,12 @@
 import SwiftData
 import SwiftUI
 
-/// One session: tick each exercise, and change its numbers where they differ from last time.
+/// One session: tick each exercise, and change its numbers where they differ from last time. Each
+/// exercise shows the best it was ever done with.
 struct SessionView: View {
     let session: TrainingSession
 
+    @Query(filter: #Predicate<SessionExercise> { $0.isDone }) private var doneExercises: [SessionExercise]
     @State private var shownHistory: ExerciseName?
     @FocusState private var focus: ExerciseField?
 
@@ -25,7 +27,7 @@ struct SessionView: View {
                 }
                 .onPinkBlock()
                 ForEach(session.orderedExercises) { exercise in
-                    ExerciseRow(exercise: exercise, focus: $focus) {
+                    ExerciseRow(exercise: exercise, earlierBest: ExerciseHistory.best(of: exercise.name, in: earlier), focus: $focus) {
                         shownHistory = ExerciseName(id: exercise.name)
                     }
                     .padding(.horizontal, Theme.margin)
@@ -50,6 +52,16 @@ struct SessionView: View {
     }
 }
 
+extension SessionView {
+    /// What was done in the other sessions, so this one's numbers can beat it.
+    private var earlier: [DoneExercise] {
+        doneExercises.compactMap { exercise in
+            guard let other = exercise.session, other.persistentModelID != session.persistentModelID else { return nil }
+            return DoneExercise(date: other.date, name: exercise.name, weight: exercise.weight, reps: exercise.reps)
+        }
+    }
+}
+
 /// A number field of one exercise.
 struct ExerciseField: Hashable {
     enum Kind { case weight, reps }
@@ -60,6 +72,7 @@ struct ExerciseField: Hashable {
 
 private struct ExerciseRow: View {
     let exercise: SessionExercise
+    let earlierBest: ExerciseHistory.Best
     var focus: FocusState<ExerciseField?>.Binding
     let showHistory: () -> Void
 
@@ -67,8 +80,12 @@ private struct ExerciseRow: View {
     @State private var weightText: String
     @State private var repsText: String
 
-    init(exercise: SessionExercise, focus: FocusState<ExerciseField?>.Binding, showHistory: @escaping () -> Void) {
+    init(
+        exercise: SessionExercise, earlierBest: ExerciseHistory.Best,
+        focus: FocusState<ExerciseField?>.Binding, showHistory: @escaping () -> Void
+    ) {
         self.exercise = exercise
+        self.earlierBest = earlierBest
         self.focus = focus
         self.showHistory = showHistory
         _weightText = State(initialValue: NumberText.of(exercise.weight))
@@ -102,14 +119,52 @@ private struct ExerciseRow: View {
                         Spacer()
                     }
                     .padding(.top, 4)
+                    bestLine
                 }
             }
             .buttonStyle(.plain)
             Rectangle().fill(Theme.mist).frame(height: Theme.hairline)
         }
         .padding(.top, 16)
-        .onChange(of: weightText) { exercise.weight = AmountParser.parse(weightText) }
-        .onChange(of: repsText) { exercise.reps = NumberText.whole(repsText) }
+        .onChange(of: weightText) {
+            exercise.weight = AmountParser.parse(weightText)
+            numbersTyped()
+        }
+        .onChange(of: repsText) {
+            exercise.reps = NumberText.whole(repsText)
+            numbersTyped()
+        }
+    }
+
+    /// The best ever, counting this session once it is done, and a mark when this beats it.
+    @ViewBuilder
+    private var bestLine: some View {
+        let best = exercise.isDone ? earlierBest.including(weight: exercise.weight, reps: exercise.reps) : earlierBest
+        if !best.isEmpty {
+            HStack(spacing: 8) {
+                Text(Self.describe(best))
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.quiet)
+                if exercise.isDone, !earlierBest.isEmpty, earlierBest.isBeaten(weight: exercise.weight, reps: exercise.reps) {
+                    Tag(text: "New best", foreground: Theme.ink, background: Theme.pink)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// "Best 80 kg · 12 reps", or the half that is known.
+    private static func describe(_ best: ExerciseHistory.Best) -> String {
+        let parts = [best.weight.map { "\(NumberText.of($0)) kg" }, best.reps.map { "\($0) reps" }].compactMap { $0 }
+        return "Best " + parts.joined(separator: " · ")
+    }
+
+    /// Typing the numbers means the exercise was done. Saved at once, like a tick.
+    private func numbersTyped() {
+        if !exercise.isDone && (exercise.weight != nil || exercise.reps != nil) {
+            exercise.isDone = true
+        }
+        try? modelContext.save()
     }
 
     private func number(_ text: Binding<String>, unit: String, kind: ExerciseField.Kind) -> some View {

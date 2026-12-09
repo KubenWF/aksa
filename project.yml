@@ -26,6 +26,8 @@ targets:
       properties:
         UIAppFonts: [JetBrainsMono-Regular.ttf]
         UIUserInterfaceStyle: Light
+        # The iOS client from Google Cloud, set in Local.xcconfig; empty without one.
+        GoogleClientID: $(GOOGLE_CLIENT_ID)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     sources:

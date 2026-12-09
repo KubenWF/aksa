@@ -6,17 +6,42 @@ struct FoodLine: Equatable {
     let name: String
     let calories: Int?
     let protein: Decimal?
+    var grams: Decimal? = nil
 }
 
-/// Calories and protein of one day. Foods without numbers add nothing.
+/// Calories, protein and weight eaten on one day. Foods without numbers add nothing.
 struct DayTotals: Equatable {
     let calories: Int
     let protein: Decimal
+    let grams: Decimal
 
     init(_ foods: [FoodLine], on day: Date, calendar: Calendar) {
         let eaten = foods.filter { calendar.isDate($0.date, inSameDayAs: day) }
         calories = eaten.reduce(0) { $0 + ($1.calories ?? 0) }
         protein = eaten.reduce(0) { $0 + ($1.protein ?? 0) }
+        grams = eaten.reduce(0) { $0 + ($1.grams ?? 0) }
+    }
+
+    var isEmpty: Bool { calories == 0 && protein == 0 && grams == 0 }
+
+    /// "1 450 kcal · 98 g protein · 850 g", leaving out what is zero.
+    var summary: String {
+        [
+            calories > 0 ? "\(calories.formatted()) kcal" : nil,
+            protein > 0 ? "\(protein.formatted()) g protein" : nil,
+            grams > 0 ? "\(grams.formatted()) g" : nil,
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+extension FoodLine {
+    /// "80 g · 300 kcal · 12 g protein", leaving out what is not known.
+    var amounts: String {
+        [
+            grams.map { "\($0.formatted()) g" },
+            calories.map { "\($0) kcal" },
+            protein.map { "\($0.formatted()) g protein" },
+        ].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

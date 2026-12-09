@@ -35,7 +35,7 @@ struct BackupTests {
     static func database() throws -> (ModelContainer, ModelContext) {
         let container = try ModelContainer(
             for: Payment.self, SpendingCategory.self, MerchantRule.self, Subscription.self,
-            Training.self, TrainingSession.self, FoodEntry.self, BodyWeight.self,
+            Training.self, TrainingSession.self, FoodEntry.self, BodyWeight.self, EventNote.self,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true)
         )
         try CategoryBook(context: container.mainContext).seedIfEmpty()
@@ -80,9 +80,17 @@ struct BackupTests {
         }
         let session = try TrainingBook(context: context).start(training, now: Date(timeIntervalSince1970: 1_790_000_100.5))
         session.orderedExercises[0].isDone = true
+        session.calendarEventID = "abc_20261209"
         context.insert(FoodEntry(date: Date(timeIntervalSince1970: 1_790_000_200), name: "Rice, chicken", calories: 600, protein: 45.5))
-        context.insert(FoodEntry(date: Date(timeIntervalSince1970: 1_790_000_300), name: "Coffee", calories: nil, protein: nil))
+        let coffee = FoodEntry(date: Date(timeIntervalSince1970: 1_790_000_300), name: "Coffee", calories: nil, protein: nil)
+        coffee.grams = Decimal(string: "250.5")
+        context.insert(coffee)
         context.insert(BodyWeight(date: Date(timeIntervalSince1970: 1_790_000_400), kilograms: 82.4))
+        try NoteBook(context: context).save([
+            NoteLine(text: "Bring: shoes, \"towel\""),
+            NoteLine(text: "Book the court", isTodo: true, isDone: true),
+            NoteLine(text: "Call\nback", isTodo: true),
+        ], eventID: "evt_20261209", title: "Squash, again", date: Date(timeIntervalSince1970: 1_790_000_500))
         try context.save()
     }
 
@@ -94,7 +102,7 @@ struct BackupTests {
         let restored = try Backup(context: newContext, defaults: newDefaults).restore(text)
 
         #expect(restored == Backup.Restored(
-            payments: 2, subscriptions: 1, trainings: 1, sessions: 1, foods: 2, weights: 1
+            payments: 2, subscriptions: 1, trainings: 1, sessions: 1, foods: 2, weights: 1, notes: 1
         ))
         #expect(newDefaults.string(forKey: Preferences.budgetKey) == "3000,50")
         #expect(newDefaults.string(forKey: Preferences.currencyKey) == "PLN")
@@ -120,11 +128,18 @@ struct BackupTests {
         #expect(training.orderedExercises[0].note == "12-15 + \"drop\"")
         let session = try #require(try newContext.fetch(FetchDescriptor<TrainingSession>()).first)
         #expect(session.trainingName == "Legs, heavy")
+        #expect(session.calendarEventID == "abc_20261209")
         #expect(session.orderedExercises.map(\.isDone) == [true, false])
         let foods = try newContext.fetch(FetchDescriptor<FoodEntry>(sortBy: [SortDescriptor(\.date)]))
         #expect(foods.map(\.calories) == [600, nil])
+        #expect(foods.map(\.grams) == [nil, Decimal(string: "250.5")])
         #expect(foods[0].protein == Decimal(string: "45.5"))
         #expect(try newContext.fetch(FetchDescriptor<BodyWeight>()).first?.kilograms == Decimal(string: "82.4"))
+        let note = try #require(try NoteBook(context: newContext).note(for: "evt_20261209"))
+        #expect(note.title == "Squash, again")
+        #expect(note.orderedBlocks.map(\.text) == ["Bring: shoes, \"towel\"", "Book the court", "Call\nback"])
+        #expect(note.orderedBlocks.map(\.isTodo) == [false, true, true])
+        #expect(note.orderedBlocks.map(\.isDone) == [false, true, false])
         _ = newContainer
     }
 
@@ -148,6 +163,7 @@ struct BackupTests {
         #expect(try context.fetchCount(FetchDescriptor<MerchantRule>()) == 1)
         #expect(try context.fetchCount(FetchDescriptor<PlannedExercise>()) == 2)
         #expect(try context.fetchCount(FetchDescriptor<SessionExercise>()) == 2)
+        #expect(try context.fetchCount(FetchDescriptor<NoteBlock>()) == 3)
     }
 
     @Test func aBadRowChangesNothing() throws {

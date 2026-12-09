@@ -3,6 +3,10 @@
 //
 //     DEVELOPMENT_TEAM = ABCDE12345
 //
+// The Google Calendar sign-in needs an iOS client ID from Google Cloud, in the same file:
+//
+//     GOOGLE_CLIENT_ID = 123-abc.apps.googleusercontent.com
+//
 // The "?" makes the include optional, so the project still opens without it.
 CODE_SIGN_STYLE = Automatic
 #include? "Local.xcconfig"
