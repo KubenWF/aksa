@@ -1,7 +1,8 @@
-// Draws the app icon, an A with a coin between its legs, in the three looks iOS 18 asks for:
+// Draws the app icon, a single A in the app's headline type, in the three looks iOS asks for:
 //
 //     swift tools/make_icon.swift Aksa/Assets.xcassets/AppIcon.appiconset
 import CoreGraphics
+import CoreText
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -17,39 +18,33 @@ func color(_ hex: UInt32) -> CGColor {
 struct Look {
     let name: String
     let background: UInt32
-    let marks: UInt32
+    let letter: UInt32
 }
 
 // The colours of Aksa/Views/Theme.swift.
 let looks = [
-    Look(name: "light", background: 0xF386A1, marks: 0x1E1E1E),
-    Look(name: "dark", background: 0x1E1E1E, marks: 0xF386A1),
-    Look(name: "tinted", background: 0x000000, marks: 0xFFFFFF),
+    Look(name: "light", background: 0xF386A1, letter: 0x1E1E1E),
+    Look(name: "dark", background: 0x1E1E1E, letter: 0xF386A1),
+    Look(name: "tinted", background: 0x000000, letter: 0xFFFFFF),
 ]
 
-/// How full each pixel of a 4 by 4 block must be before it is drawn (a Bayer matrix).
-let thresholds: [[CGFloat]] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+/// The A's height, as a share of the icon: large, with room around it for the rounded corners.
+let capShare: CGFloat = 0.46
 
-/// A ball in square pixels, dense below and thinning towards the light above.
-func coin(center: CGPoint, radius: CGFloat, pixel: CGFloat) -> [CGRect] {
-    let count = Int(radius / pixel) + 1
-    var squares: [CGRect] = []
-    for row in -count..<count {
-        for column in -count..<count {
-            let x = (CGFloat(column) + 0.5) * pixel
-            let y = (CGFloat(row) + 0.5) * pixel
-            guard hypot(x, y) <= radius else { continue }
-            let shade = 0.9 - 0.95 * y / radius
-            guard shade > (thresholds[row & 3][column & 3] + 0.5) / 16 else { continue }
-            squares.append(CGRect(
-                x: center.x + CGFloat(column) * pixel, y: center.y + CGFloat(row) * pixel, width: pixel, height: pixel
-            ))
-        }
-    }
-    return squares
+/// The outline of the A in Helvetica Neue Medium, the app's headline type, which comes with macOS.
+func letterPath() -> CGPath {
+    let probe = CTFontCreateWithName("HelveticaNeue-Medium" as CFString, 100, nil)
+    let size = 100 * capShare * CGFloat(side) / CTFontGetCapHeight(probe)
+    let font = CTFontCreateWithName("HelveticaNeue-Medium" as CFString, size, nil)
+    var character: UniChar = 0x41
+    var glyph: CGGlyph = 0
+    guard CTFontGetGlyphsForCharacters(font, &character, &glyph, 1),
+          let path = CTFontCreatePathForGlyph(font, glyph, nil)
+    else { fatalError("Helvetica Neue has no A here") }
+    return path
 }
 
-func draw(_ look: Look) -> CGImage {
+func draw(_ look: Look, letter: CGPath) -> CGImage {
     // Opaque: the home screen wants no alpha in the light icon.
     let context = CGContext(
         data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
@@ -57,38 +52,21 @@ func draw(_ look: Look) -> CGImage {
     )!
     context.setFillColor(color(look.background))
     context.fill(CGRect(x: 0, y: 0, width: side, height: side))
-    context.setFillColor(color(look.marks))
-    context.setStrokeColor(color(look.marks))
 
-    context.addLines(between: [
-        CGPoint(x: 196, y: 244), CGPoint(x: 434, y: 800), CGPoint(x: 590, y: 800), CGPoint(x: 828, y: 244),
-        CGPoint(x: 692, y: 244), CGPoint(x: 512, y: 664), CGPoint(x: 332, y: 244),
-    ])
-    context.closePath()
+    // Centred by the outline itself, not by the font's spacing around it.
+    let bounds = letter.boundingBoxOfPath
+    context.translateBy(x: (CGFloat(side) - bounds.width) / 2 - bounds.minX, y: (CGFloat(side) - bounds.height) / 2 - bounds.minY)
+    context.addPath(letter)
+    context.setFillColor(color(look.letter))
     context.fillPath()
-
-    context.fill(coin(center: CGPoint(x: 512, y: 326), radius: 82, pixel: 10))
-
-    let inset: CGFloat = 112
-    let length: CGFloat = 64
-    let far = CGFloat(side) - inset
-    for (x, inward) in [(inset, length), (far, -length)] {
-        for (y, down) in [(inset, length), (far, -length)] {
-            context.addLines(between: [
-                CGPoint(x: x + inward, y: y), CGPoint(x: x, y: y), CGPoint(x: x, y: y + down),
-            ])
-        }
-    }
-    context.setLineWidth(14)
-    context.strokePath()
-
     return context.makeImage()!
 }
 
 let folder = URL(fileURLWithPath: CommandLine.arguments[1])
+let letter = letterPath()
 for look in looks {
     let file = folder.appendingPathComponent("icon-\(look.name).png")
     let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil)!
-    CGImageDestinationAddImage(destination, draw(look), nil)
+    CGImageDestinationAddImage(destination, draw(look, letter: letter), nil)
     guard CGImageDestinationFinalize(destination) else { fatalError("Could not write \(file.path)") }
 }
