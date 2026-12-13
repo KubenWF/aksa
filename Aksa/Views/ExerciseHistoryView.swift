@@ -33,7 +33,7 @@ struct ExerciseHistoryView: View {
                             HStack {
                                 Text(record.date, format: .dateTime.day().month(.wide).year())
                                 Spacer()
-                                Text(NumberText.load(weight: record.weight, reps: record.reps))
+                                Text(NumberText.load(weight: record.weight, reps: record.reps) + (record.sets.count > 1 ? " · \(record.sets.count) sets" : ""))
                                     .font(Theme.mono(14))
                             }
                         }
@@ -65,11 +65,7 @@ struct ExerciseHistoryView: View {
     }
 
     private var records: [DoneExercise] {
-        let done = doneExercises.compactMap { exercise in
-            exercise.session.map {
-                DoneExercise(date: $0.date, name: exercise.name, weight: exercise.weight, reps: exercise.reps)
-            }
-        }
+        let done = doneExercises.compactMap(\.done)
         return ExerciseHistory.records(of: name, in: done)
     }
 }

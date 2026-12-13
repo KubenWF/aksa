@@ -16,6 +16,7 @@ struct BlockPicker<Choice: Hashable & RawRepresentable>: View where Choice.RawVa
                         .font(Theme.grotesk(14))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 3)
                         .foregroundStyle(choice == selection ? Theme.paper : Theme.ink)
                         .frame(maxWidth: .infinity)
                         .frame(height: height)

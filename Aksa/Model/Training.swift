@@ -48,6 +48,10 @@ final class TrainingSession {
     var trainingName: String
     /// The Google Calendar event this session was planned as, if any.
     var calendarEventID: String? = nil
+    /// The training it started from, kept when the session is renamed.
+    var plannedName: String? = nil
+    /// The user said the changes made in it were for this time only.
+    var changesKept: Bool = false
 
     @Relationship(deleteRule: .cascade, inverse: \SessionExercise.session)
     var exercises: [SessionExercise] = []
@@ -75,6 +79,10 @@ final class SessionExercise {
     var sortOrder: Int
     var session: TrainingSession?
 
+    /// Empty in a session from before sets, whose numbers are its one set.
+    @Relationship(deleteRule: .cascade, inverse: \SessionSet.exercise)
+    var sets: [SessionSet] = []
+
     init(name: String, weight: Decimal?, reps: Int?, note: String, sortOrder: Int, isDone: Bool = false) {
         self.name = name
         self.weight = weight
@@ -83,4 +91,39 @@ final class SessionExercise {
         self.sortOrder = sortOrder
         self.isDone = isDone
     }
+
+    var orderedSets: [SessionSet] {
+        sets.sorted { $0.sortOrder < $1.sortOrder }
+    }
+
+    /// The sets as numbers; for a session from before sets, one made of its numbers.
+    var setLines: [SetLine] {
+        guard sets.isEmpty else { return orderedSets.map(\.line) }
+        let only = SetLine(weight: weight, reps: reps)
+        return only.isEmpty ? [] : [only]
+    }
+
+    /// Keeps the exercise's own numbers on its top set, for the history and older readers.
+    func takeTopSet() {
+        let top = SetLine.top(of: setLines)
+        weight = top?.weight
+        reps = top?.reps
+    }
+}
+
+/// One set of an exercise in a session.
+@Model
+final class SessionSet {
+    var weight: Decimal?
+    var reps: Int?
+    var sortOrder: Int
+    var exercise: SessionExercise?
+
+    init(weight: Decimal?, reps: Int?, sortOrder: Int) {
+        self.weight = weight
+        self.reps = reps
+        self.sortOrder = sortOrder
+    }
+
+    var line: SetLine { SetLine(weight: weight, reps: reps) }
 }

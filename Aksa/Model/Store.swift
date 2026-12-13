@@ -8,8 +8,9 @@ enum Store {
         do {
             let container = try ModelContainer(
                 for: Payment.self, SpendingCategory.self, MerchantRule.self, Subscription.self,
-                Training.self, PlannedExercise.self, TrainingSession.self, SessionExercise.self,
-                FoodEntry.self, BodyWeight.self, EventNote.self, NoteBlock.self
+                Training.self, PlannedExercise.self, TrainingSession.self, SessionExercise.self, SessionSet.self,
+                FoodEntry.self, BodyWeight.self, EventNote.self, NoteBlock.self,
+                TodoItem.self, TodoTick.self
             )
             let book = CategoryBook(context: ModelContext(container))
             try book.seedIfEmpty()

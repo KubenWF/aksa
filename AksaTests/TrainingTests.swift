@@ -140,4 +140,89 @@ struct TrainingTests {
         #expect(!best.isBeaten(weight: nil, reps: nil))
         #expect(best.including(weight: Decimal(string: "82.5"), reps: 5) == ExerciseHistory.Best(weight: Decimal(string: "82.5"), reps: 12))
     }
+
+    @Test func startsWithTheSetsOfLastTime() throws {
+        let training = plan("1st", [("Pull Up", 75, 8)])
+        let first = try book.start(training, now: day)
+        let pullUp = first.orderedExercises[0]
+        #expect(pullUp.setLines == [SetLine(weight: 75, reps: 8)])
+        book.addSet(SetLine(weight: 80, reps: 6), order: 1, to: pullUp)
+        book.addSet(SetLine(weight: 70, reps: 10), order: 2, to: pullUp)
+        pullUp.takeTopSet()
+        pullUp.isDone = true
+
+        let second = try book.start(training, now: later(days: 2))
+        #expect(second.orderedExercises[0].setLines.map(\.reps) == [8, 6, 10])
+        #expect(second.orderedExercises[0].weight == 80)
+    }
+
+    @Test func aSessionFromBeforeSetsReadsAsOneSet() throws {
+        let session = try book.start(plan("1st", [("Pull Up", 75, 8)]), now: day)
+        let exercise = session.orderedExercises[0]
+        exercise.sets.forEach(context.delete)
+        exercise.sets = []
+        #expect(exercise.setLines == [SetLine(weight: 75, reps: 8)])
+        try book.giveSets(to: session)
+        #expect(exercise.sets.count == 1)
+    }
+
+    @Test func theTopSetIsTheHeaviest() {
+        let sets = [SetLine(weight: 80, reps: 10), SetLine(weight: 85, reps: 5), SetLine(weight: 85, reps: 6), SetLine()]
+        #expect(SetLine.top(of: sets) == SetLine(weight: 85, reps: 6))
+        #expect(SetLine.top(of: [SetLine(reps: 20), SetLine(reps: 25)]) == SetLine(reps: 25))
+        #expect(SetLine.top(of: [SetLine()]) == nil)
+    }
+
+    @Test func bestCountsEverySet() {
+        let done = [
+            DoneExercise(date: day, name: "Pull Up", weight: 85, reps: 5, sets: [SetLine(weight: 85, reps: 5), SetLine(weight: 60, reps: 14)]),
+        ]
+        #expect(ExerciseHistory.best(of: "Pull Up", in: done) == ExerciseHistory.Best(weight: 85, reps: 14))
+        #expect(ExerciseHistory.Best(weight: 85, reps: 14).isBeaten(by: [SetLine(weight: 50, reps: 15)]))
+    }
+
+    @Test func seesANewNameOrOtherExercisesButNotNumbers() {
+        let plan = ["Squat", "Lunge"]
+        #expect(!TrainingChanges.differ(session: "Legs ", exercises: ["Squat", "Lunge"], training: "Legs", planned: plan))
+        #expect(TrainingChanges.differ(session: "Legs B", exercises: plan, training: "Legs", planned: plan))
+        #expect(TrainingChanges.differ(session: "Legs", exercises: ["Squat"], training: "Legs", planned: plan))
+        #expect(TrainingChanges.differ(session: "Legs", exercises: ["Squat", "Lunge", "Calf"], training: "Legs", planned: plan))
+        #expect(TrainingChanges.differ(session: "Legs", exercises: ["Lunge", "Squat"], training: "Legs", planned: plan))
+    }
+
+    @Test func savesWhatTheSessionBecameToTheTraining() throws {
+        let legs = plan("Legs", [("Squat", 100, 5), ("Lunge", 20, 10)])
+        legs.orderedExercises[0].note = "slow"
+        let session = try book.start(legs, now: day)
+        #expect(try !book.hasUnsavedChanges(session))
+
+        session.trainingName = "Legs B"
+        let lunge = session.orderedExercises[1]
+        session.exercises.removeAll { $0 === lunge }
+        context.delete(lunge)
+        let calf = SessionExercise(name: "Calf raise", weight: nil, reps: nil, note: "", sortOrder: 2)
+        context.insert(calf)
+        calf.session = session
+        book.addSet(SetLine(weight: 40, reps: 15), order: 0, to: calf)
+        #expect(try book.hasUnsavedChanges(session))
+
+        try book.saveChanges(of: session, to: legs)
+        #expect(legs.name == "Legs B")
+        #expect(legs.orderedExercises.map(\.name) == ["Squat", "Calf raise"])
+        #expect(legs.orderedExercises.map(\.note) == ["slow", ""])
+        #expect(legs.orderedExercises[1].weight == 40)
+        #expect(try context.fetchCount(FetchDescriptor<PlannedExercise>()) == 2)
+        #expect(try !book.hasUnsavedChanges(session))
+    }
+
+    @Test func changesForThisTimeOnlyAreNotAskedAboutAgain() throws {
+        let legs = plan("Legs", [("Squat", 100, 5)])
+        let session = try book.start(legs, now: day)
+        session.trainingName = "Legs light"
+        session.changesKept = true
+        #expect(try !book.hasUnsavedChanges(session))
+        #expect(legs.name == "Legs")
+        #expect(try book.training(of: session) === legs)
+    }
 }
+

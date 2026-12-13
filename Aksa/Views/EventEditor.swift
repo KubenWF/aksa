@@ -277,7 +277,7 @@ struct EventEditor: View {
 }
 
 /// A small choice: black when chosen.
-private struct Chip<Content: View>: View {
+struct Chip<Content: View>: View {
     let isChosen: Bool
     @ViewBuilder let content: Content
 
