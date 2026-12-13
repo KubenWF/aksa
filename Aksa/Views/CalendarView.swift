@@ -22,6 +22,7 @@ struct CalendarView: View {
     @State private var editing: Editing?
     @State private var openedTraining: CalendarEvent?
     @State private var foodEditing: FoodSheet?
+    @State private var todoEditing: TodoSheet?
     /// Raised after a change, so the week loads again.
     @State private var revision = 0
 
@@ -55,6 +56,8 @@ struct CalendarView: View {
                         foodEditing = FoodSheet(food: nil)
                     }
                     .overlay(alignment: .bottom) { Rectangle().fill(Theme.mist).frame(height: Theme.hairline) }
+                    DayTodoRow(day: day) { todoEditing = TodoSheet(item: $0) }
+                        .overlay(alignment: .bottom) { Rectangle().fill(Theme.mist).frame(height: Theme.hairline) }
                 }
                 if let failure {
                     Footnote(failure)
@@ -102,6 +105,9 @@ struct CalendarView: View {
         }
         .sheet(item: $foodEditing) { sheet in
             FoodEditor(food: sheet.food, day: day)
+        }
+        .sheet(item: $todoEditing) { sheet in
+            TodoEditor(item: sheet.item, day: day)
         }
         .sheet(item: $openedTraining) { event in
             TrainingEventView(event: event) { revision += 1 }

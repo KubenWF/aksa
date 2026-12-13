@@ -9,6 +9,7 @@ struct TrainingEventView: View {
     let changed: () -> Void
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(GoogleAccount.self) private var google
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Training.sortOrder) private var trainings: [Training]
     @State private var session: TrainingSession?
@@ -19,14 +20,16 @@ struct TrainingEventView: View {
         NavigationStack {
             Group {
                 if let session {
-                    SessionView(session: session)
+                    SessionView(session: session, leaving: .close, renamed: renameEvent)
                 } else {
                     unavailable
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+                if session == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { dismiss() }
+                    }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Edit event") { editingEvent = true }
@@ -64,6 +67,22 @@ struct TrainingEventView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.paper)
         .foregroundStyle(Theme.ink)
+    }
+
+    /// The event keeps pointing at its training under the new name, and takes the name as its
+    /// title when it was named after it.
+    private func renameEvent(from oldName: String, to newName: String) {
+        guard event.trainingName == oldName else { return }
+        var draft = EventDraft(event: event, calendar: .current)
+        draft.trainingName = newName
+        if draft.title == oldName { draft.title = newName }
+        let account = google
+        let event = event
+        let changed = changed
+        Task {
+            try? await GoogleCalendar(account: account).update(event, to: draft)
+            changed()
+        }
     }
 
     /// The session started from this event, or a new one, so the numbers can be typed at once.

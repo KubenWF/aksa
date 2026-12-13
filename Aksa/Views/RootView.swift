@@ -4,6 +4,7 @@ import SwiftUI
 struct RootView: View {
     enum Area: String, CaseIterable {
         case calendar = "Calendar"
+        case todo = "To-do"
         case money = "Money"
         case training = "Training"
         case diet = "Diet"
@@ -18,6 +19,9 @@ struct RootView: View {
     @State private var adding: Adding?
     @State private var showingSettings = false
     @State private var addingEvent = false
+    @State private var addingTodo = false
+    /// Any moment of the day To-do shows.
+    @State private var todoDay = Date.now
     /// Any moment of the day Calendar shows.
     @State private var calendarDay = Date.now
     @State private var trainingPath: [TrainingSession] = []
@@ -71,6 +75,7 @@ struct RootView: View {
     private func content(of area: Area) -> some View {
         switch area {
         case .calendar: CalendarView(day: $calendarDay, adding: $addingEvent)
+        case .todo: TodoView(day: $todoDay, adding: $addingTodo)
         case .money: MoneyView(openSettings: { showingSettings = true })
         case .training: TrainingView(path: $trainingPath)
         case .diet: DietView(day: $dietDay)
@@ -80,6 +85,7 @@ struct RootView: View {
     private var addLabel: String {
         switch area {
         case .calendar: "Add event"
+        case .todo: "Add to-do"
         case .money: "Add payment"
         case .training: "Start training"
         case .diet: "Add food"
@@ -89,6 +95,7 @@ struct RootView: View {
     private func add() {
         switch area {
         case .calendar: addingEvent = true
+        case .todo: addingTodo = true
         case .money: adding = .payment
         case .training: adding = .training
         case .diet: adding = .food
@@ -100,6 +107,7 @@ struct RootView: View {
         if !Calendar.current.isDateInToday(lastActive) {
             dietDay = .now
             calendarDay = .now
+            todoDay = .now
         }
         lastActive = .now
     }
@@ -114,7 +122,7 @@ struct RootView: View {
     }
 }
 
-/// The four areas by name, the way to Settings, and the button that adds whatever fits the area
+/// The areas by name, the way to Settings, and the button that adds whatever fits the area
 /// shown.
 private struct MenuBar: View {
     @Binding var area: RootView.Area

@@ -14,6 +14,7 @@ struct Backup {
         var foods = 0
         var weights = 0
         var notes = 0
+        var todos = 0
     }
 
     enum Failure: LocalizedError, Equatable {
@@ -33,6 +34,7 @@ struct Backup {
         case symbol, colour, keywords, order, needsReview, rawAmount
         case parent, weight, reps, done, calories, protein
         case event, todo, grams
+        case weekdays, doneDay, created, exercise
 
         /// The columns of the first backups, which every backup has.
         static let required: [Column] = [.type, .date, .amount, .name]
@@ -40,8 +42,9 @@ struct Backup {
 
     private enum RowType: String {
         case setting, category, rule, subscription, payment
-        case training, plannedExercise, session, sessionExercise, food, bodyWeight
+        case training, plannedExercise, session, sessionExercise, sessionSet, food, bodyWeight
         case note, noteBlock
+        case todoItem, todoTick
     }
 
     private typealias Row = [Column: String]
@@ -55,7 +58,7 @@ struct Backup {
 
     func export() throws -> String {
         let money = try settingRows() + categoryRows() + ruleRows() + subscriptionRows() + paymentRows()
-        let rows = try money + trainingRows() + sessionRows() + dietRows() + noteRows()
+        let rows = try money + trainingRows() + sessionRows() + dietRows() + noteRows() + todoRows()
         let table = [Column.allCases.map(\.rawValue)] + rows.map { row in
             Column.allCases.map { row[$0] ?? "" }
         }
@@ -144,8 +147,8 @@ struct Backup {
     private func sessionRows() throws -> [Row] {
         try context.fetch(FetchDescriptor<TrainingSession>(sortBy: [SortDescriptor(\.date)])).flatMap { session in
             let date = session.date.formatted(Self.dateStyle)
-            let exercises: [Row] = session.orderedExercises.map { exercise in
-                [
+            let exercises: [Row] = session.orderedExercises.flatMap { exercise in
+                let row: Row = [
                     .type: RowType.sessionExercise.rawValue,
                     .date: date,
                     .parent: session.trainingName,
@@ -156,6 +159,18 @@ struct Backup {
                     .done: String(exercise.isDone),
                     .order: String(exercise.sortOrder),
                 ]
+                let sets: [Row] = exercise.orderedSets.map { set in
+                    [
+                        .type: RowType.sessionSet.rawValue,
+                        .date: date,
+                        .parent: session.trainingName,
+                        .exercise: String(exercise.sortOrder),
+                        .weight: Self.text(set.weight),
+                        .reps: Self.text(set.reps),
+                        .order: String(set.sortOrder),
+                    ]
+                }
+                return [row] + sets
             }
             let row: Row = [
                 .type: RowType.session.rawValue, .date: date, .name: session.trainingName,
@@ -205,6 +220,27 @@ struct Backup {
         }
     }
 
+    private func todoRows() throws -> [Row] {
+        try context.fetch(FetchDescriptor<TodoItem>(sortBy: [SortDescriptor(\.created)])).flatMap { item in
+            let created = item.created.formatted(Self.dateStyle)
+            let ticks: [Row] = item.ticks.sorted { $0.day < $1.day }.map { tick in
+                [
+                    .type: RowType.todoTick.rawValue, .date: tick.day.formatted(Self.dateStyle),
+                    .parent: item.text, .created: created,
+                ]
+            }
+            let row: Row = [
+                .type: RowType.todoItem.rawValue,
+                .date: item.day.formatted(Self.dateStyle),
+                .name: item.text,
+                .weekdays: item.weekdays.map(String.init).joined(separator: Self.keywordSeparator),
+                .doneDay: item.doneDay?.formatted(Self.dateStyle) ?? "",
+                .created: created,
+            ]
+            return [row] + ticks
+        }
+    }
+
     private static func text(_ number: Decimal?) -> String {
         number.map { "\($0)" } ?? ""
     }
@@ -227,6 +263,7 @@ struct Backup {
             try applyTrainings(rows, &restored)
             try applyDiet(rows, &restored)
             try applyNotes(rows, &restored)
+            try applyTodos(rows, &restored)
             try context.save()
             applySettings(rows)
             return restored
@@ -281,8 +318,8 @@ struct Backup {
             guard let type = RowType(rawValue: row[.type] ?? "") else { throw Failure.unreadableRow(number) }
             let category = categories[row[.category] ?? ""]
             switch type {
-            case .setting, .category, .training, .plannedExercise, .session, .sessionExercise, .food, .bodyWeight,
-                 .note, .noteBlock:
+            case .setting, .category, .training, .plannedExercise, .session, .sessionExercise, .sessionSet, .food, .bodyWeight,
+                 .note, .noteBlock, .todoItem, .todoTick:
                 break
             case .rule:
                 let key = row[.name] ?? ""
@@ -315,6 +352,7 @@ struct Backup {
         // Only new ones take exercises; a nil stands for one that was already here.
         var trainings: [String: Training?] = [:]
         var sessions: [DatedName: TrainingSession?] = [:]
+        var sessionExercises: [ExerciseKey: SessionExercise] = [:]
 
         for (number, row) in rows {
             let name = row[.name] ?? ""
@@ -363,6 +401,16 @@ struct Backup {
                 )
                 context.insert(done)
                 done.session = session
+                sessionExercises[ExerciseKey(session: DatedName(date: date, name: row[.parent] ?? ""), order: exercise.order)] = done
+            case .sessionSet:
+                let key = DatedName(date: Self.date(row[.date]) ?? .distantPast, name: row[.parent] ?? "")
+                guard let parent = sessions[key], let exerciseOrder = Int(row[.exercise] ?? ""),
+                      let order = Int(row[.order] ?? "")
+                else { throw Failure.unreadableRow(number) }
+                guard parent != nil, let exercise = sessionExercises[ExerciseKey(session: key, order: exerciseOrder)] else { continue }
+                let set = SessionSet(weight: Self.decimal(row[.weight]), reps: Int(row[.reps] ?? ""), sortOrder: order)
+                context.insert(set)
+                set.exercise = exercise
             default:
                 break
             }
@@ -423,6 +471,44 @@ struct Backup {
                 let block = NoteBlock(text: row[.comment] ?? "", isTodo: isTodo, isDone: isDone, sortOrder: order)
                 context.insert(block)
                 block.note = note
+            default:
+                break
+            }
+        }
+    }
+
+    private func applyTodos(_ rows: [(number: Int, row: Row)], _ restored: inout Restored) throws {
+        let knownTodos = Set(try context.fetch(FetchDescriptor<TodoItem>()).map { DatedName(date: $0.created, name: $0.text) })
+        // Only new to-dos take ticks; a nil stands for one that was already here.
+        var todos: [DatedName: TodoItem?] = [:]
+
+        for (number, row) in rows {
+            switch RowType(rawValue: row[.type] ?? "") {
+            case .todoItem:
+                let text = row[.name] ?? ""
+                let weekdays = (row[.weekdays] ?? "").components(separatedBy: Self.keywordSeparator).filter { !$0.isEmpty }
+                let numbers = weekdays.compactMap { Int($0) }.filter { (1 ... 7).contains($0) }
+                guard !text.isEmpty, let day = Self.date(row[.date]), let created = Self.date(row[.created]),
+                      numbers.count == weekdays.count
+                else { throw Failure.unreadableRow(number) }
+                let key = DatedName(date: created, name: text)
+                guard !knownTodos.contains(key) else {
+                    todos.updateValue(nil, forKey: key)
+                    continue
+                }
+                let item = TodoItem(text: text, day: day, weekdays: numbers, created: created)
+                item.doneDay = Self.date(row[.doneDay])
+                context.insert(item)
+                todos.updateValue(item, forKey: key)
+                restored.todos += 1
+            case .todoTick:
+                guard let day = Self.date(row[.date]), let created = Self.date(row[.created]),
+                      let parent = todos[DatedName(date: created, name: row[.parent] ?? "")]
+                else { throw Failure.unreadableRow(number) }
+                guard let item = parent else { continue }
+                let tick = TodoTick(day: day)
+                context.insert(tick)
+                tick.item = item
             default:
                 break
             }
@@ -495,6 +581,12 @@ struct Backup {
             second = Int(date.timeIntervalSince1970.rounded(.down))
             self.name = name
         }
+    }
+
+    /// An exercise of a session being restored.
+    private struct ExerciseKey: Hashable {
+        let session: DatedName
+        let order: Int
     }
 
     /// What makes two payments the same one. The file keeps whole seconds.

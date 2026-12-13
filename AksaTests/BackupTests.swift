@@ -35,7 +35,7 @@ struct BackupTests {
     static func database() throws -> (ModelContainer, ModelContext) {
         let container = try ModelContainer(
             for: Payment.self, SpendingCategory.self, MerchantRule.self, Subscription.self,
-            Training.self, TrainingSession.self, FoodEntry.self, BodyWeight.self, EventNote.self,
+            Training.self, TrainingSession.self, FoodEntry.self, BodyWeight.self, EventNote.self, TodoItem.self,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true)
         )
         try CategoryBook(context: container.mainContext).seedIfEmpty()
@@ -80,6 +80,7 @@ struct BackupTests {
         }
         let session = try TrainingBook(context: context).start(training, now: Date(timeIntervalSince1970: 1_790_000_100.5))
         session.orderedExercises[0].isDone = true
+        TrainingBook(context: context).addSet(SetLine(weight: 10, reps: 6), order: 1, to: session.orderedExercises[0])
         session.calendarEventID = "abc_20261209"
         context.insert(FoodEntry(date: Date(timeIntervalSince1970: 1_790_000_200), name: "Rice, chicken", calories: 600, protein: 45.5))
         let coffee = FoodEntry(date: Date(timeIntervalSince1970: 1_790_000_300), name: "Coffee", calories: nil, protein: nil)
@@ -91,6 +92,11 @@ struct BackupTests {
             NoteLine(text: "Book the court", isTodo: true, isDone: true),
             NoteLine(text: "Call\nback", isTodo: true),
         ], eventID: "evt_20261209", title: "Squash, again", date: Date(timeIntervalSince1970: 1_790_000_500))
+        let todos = TodoBook(context: context)
+        let daily = try todos.add("Vitamins, \"D\"", on: Date(timeIntervalSince1970: 1_790_000_600), weekdays: [2, 4], now: Date(timeIntervalSince1970: 1_790_000_600))
+        try todos.toggle(daily, on: Date(timeIntervalSince1970: 1_790_000_600))
+        let once = try todos.add("Call the bank", on: Date(timeIntervalSince1970: 1_790_000_700), weekdays: [], now: Date(timeIntervalSince1970: 1_790_000_700))
+        try todos.toggle(once, on: Date(timeIntervalSince1970: 1_790_000_700))
         try context.save()
     }
 
@@ -102,7 +108,7 @@ struct BackupTests {
         let restored = try Backup(context: newContext, defaults: newDefaults).restore(text)
 
         #expect(restored == Backup.Restored(
-            payments: 2, subscriptions: 1, trainings: 1, sessions: 1, foods: 2, weights: 1, notes: 1
+            payments: 2, subscriptions: 1, trainings: 1, sessions: 1, foods: 2, weights: 1, notes: 1, todos: 2
         ))
         #expect(newDefaults.string(forKey: Preferences.budgetKey) == "3000,50")
         #expect(newDefaults.string(forKey: Preferences.currencyKey) == "PLN")
@@ -130,6 +136,8 @@ struct BackupTests {
         #expect(session.trainingName == "Legs, heavy")
         #expect(session.calendarEventID == "abc_20261209")
         #expect(session.orderedExercises.map(\.isDone) == [true, false])
+        #expect(session.orderedExercises[0].setLines == [SetLine(weight: Decimal(string: "7.5"), reps: 8), SetLine(weight: 10, reps: 6)])
+        #expect(session.orderedExercises[1].setLines.count == 1)
         let foods = try newContext.fetch(FetchDescriptor<FoodEntry>(sortBy: [SortDescriptor(\.date)]))
         #expect(foods.map(\.calories) == [600, nil])
         #expect(foods.map(\.grams) == [nil, Decimal(string: "250.5")])
@@ -140,6 +148,11 @@ struct BackupTests {
         #expect(note.orderedBlocks.map(\.text) == ["Bring: shoes, \"towel\"", "Book the court", "Call\nback"])
         #expect(note.orderedBlocks.map(\.isTodo) == [false, true, true])
         #expect(note.orderedBlocks.map(\.isDone) == [false, true, false])
+        let todos = try newContext.fetch(FetchDescriptor<TodoItem>(sortBy: [SortDescriptor(\.created)]))
+        #expect(todos.map(\.text) == ["Vitamins, \"D\"", "Call the bank"])
+        #expect(todos.map(\.weekdays) == [[2, 4], []])
+        #expect(todos[0].ticks.count == 1)
+        #expect(todos[1].doneDay != nil && todos[0].doneDay == nil)
         _ = newContainer
     }
 
@@ -163,7 +176,9 @@ struct BackupTests {
         #expect(try context.fetchCount(FetchDescriptor<MerchantRule>()) == 1)
         #expect(try context.fetchCount(FetchDescriptor<PlannedExercise>()) == 2)
         #expect(try context.fetchCount(FetchDescriptor<SessionExercise>()) == 2)
+        #expect(try context.fetchCount(FetchDescriptor<SessionSet>()) == 3)
         #expect(try context.fetchCount(FetchDescriptor<NoteBlock>()) == 3)
+        #expect(try context.fetchCount(FetchDescriptor<TodoTick>()) == 1)
     }
 
     @Test func aBadRowChangesNothing() throws {
